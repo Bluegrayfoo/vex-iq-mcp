@@ -1,0 +1,4 @@
+{
+  "provider": "ngrok",
+  "url": "https://your-assigned-name.ngrok-free.dev"
+}

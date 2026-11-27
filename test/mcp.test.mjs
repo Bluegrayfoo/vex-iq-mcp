@@ -29,11 +29,17 @@ test('MCP HTTP transport discovers tools, reads sensors and enforces emergency s
   assert.equal((await local('verify',{})).status,200);
   client=new Client({name:'test',version:'1.0.0'});
   await client.connect(new StreamableHTTPClientTransport(new URL('http://localhost:5191'+info.mcpPath)));
-  const list=await client.listTools();assert.equal(list.tools.length,9);assert.ok(!list.tools.some(t=>/arm|download|execute/i.test(t.name)));
+  const list=await client.listTools();assert.equal(list.tools.length,12);assert.ok(!list.tools.some(t=>/arm|download|execute/i.test(t.name)));
   let r=await client.callTool({name:'read_sensors',arguments:{}});assert.equal(JSON.parse(r.content[0].text).battery_pct,85);
   r=await client.callTool({name:'run_motor',arguments:{port:1,speed:20,duration_ms:500}});assert.equal(r.isError,true);
   assert.equal((await local('arm',{})).status,200);
   r=await client.callTool({name:'run_motor',arguments:{port:1,speed:20,duration_ms:500}});assert.equal(JSON.parse(r.content[0].text).accepted,true);
+  r=await client.callTool({name:'run_sequence',arguments:{steps:[{action:'screen',text:'first'},{action:'wait',duration_ms:10},{action:'motor',port:1,speed:100,duration_ms:10},{action:'screen',text:'last'}]}});assert.equal(JSON.parse(r.content[0].text).status,'running');
+  for(let i=0;i<30;i++){r=await client.callTool({name:'sequence_status',arguments:{}});if(JSON.parse(r.content[0].text).status==='completed')break;await new Promise(resolve=>setTimeout(resolve,10));}
+  assert.equal(JSON.parse(r.content[0].text).status,'completed');
+  await client.callTool({name:'run_sequence',arguments:{steps:[{action:'wait',duration_ms:10000},{action:'motor',port:1,speed:100}]}});
+  r=await client.callTool({name:'cancel_sequence',arguments:{}});assert.equal(JSON.parse(r.content[0].text).status,'cancelled');
+  assert.equal((await local('arm',{})).status,200);
   r=await client.callTool({name:'stop_all',arguments:{}});assert.equal(JSON.parse(r.content[0].text).armed,false);
   r=await client.callTool({name:'run_pump',arguments:{port:2,duration_ms:500}});assert.equal(r.isError,true);
   assert.equal((await local('status')).body.armed,false);
