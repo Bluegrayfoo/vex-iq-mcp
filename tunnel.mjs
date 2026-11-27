@@ -21,6 +21,10 @@ if(config.provider==='ngrok'&&!config.executable){
   fs.writeFileSync(file,actual,{mode:0o600});console.log('Fixed MCP origin connected: '+actual+'\nKeep this process running.');
   const close=async()=>{await listener.close();fs.rmSync(file,{force:true});process.exit();};
   for(const sig of ['SIGINT','SIGTERM'])process.on(sig,close);
+  // API/agent launches can close stdin. Keep a referenced event-loop handle so
+  // the native SDK forwarder remains alive in both terminals and background jobs.
+  const keepAlive=setInterval(()=>{},30000);
+  process.once('exit',()=>clearInterval(keepAlive));
   process.stdin.resume();await new Promise(()=>{});
  }catch(error){console.error(String(error.message).replaceAll(token,'[redacted]'));process.exitCode=1;}
 }else{
