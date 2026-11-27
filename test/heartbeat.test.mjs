@@ -1,0 +1,12 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import fs from 'node:fs';
+const context=vm.createContext({});
+vm.runInContext(fs.readFileSync(new URL('../public/heartbeat.js',import.meta.url),'utf8'),context);
+const {create}=context.IQHeartbeat;
+test('heartbeats follow socket ticks without relying on browser timer callbacks',async()=>{const sent=[];const heartbeat=create({enabled:()=>true,write:async text=>sent.push(text)});for(let i=0;i<20;i++)await heartbeat.tick();assert.equal(sent.length,20);assert.ok(sent.every(s=>s==='0 0 0 0 0\n'));});
+test('stopped or disconnected state never sends a heartbeat',async()=>{const sent=[];let enabled=false;const heartbeat=create({enabled:()=>enabled,write:async text=>sent.push(text)});await heartbeat.tick();enabled=true;await heartbeat.tick();enabled=false;await heartbeat.tick();assert.equal(sent.length,1);});
+test('slow GATT writes do not accumulate a heartbeat backlog',async()=>{let finish,calls=0;const heartbeat=create({enabled:()=>true,write:()=>{calls++;return new Promise(r=>finish=r);}});const first=heartbeat.tick();await Promise.all(Array.from({length:20},()=>heartbeat.tick()));assert.equal(calls,1);finish();await first;});
+test('queued write checks arming again and is cancelled after emergency stop',async()=>{let enabled=true,writeGuard;const heartbeat=create({enabled:()=>enabled,write:async(_text,guard)=>{writeGuard=guard;}});await heartbeat.tick();enabled=false;assert.equal(writeGuard(),false);});
+test('a heartbeat write failure invokes the disarm handler',async()=>{let error;const heartbeat=create({enabled:()=>true,write:async()=>{throw Error('Disconnected');},onFailure:e=>error=e});await heartbeat.tick();assert.equal(error.message,'Disconnected');});

@@ -1,0 +1,9 @@
+node_modules/
+.bridge-secret
+firmware.bin
+firmware.cpp
+tools/
+.tunnel-url
+robot-config.json
+.DS_Store
+*.log

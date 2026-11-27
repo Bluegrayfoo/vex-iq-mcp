@@ -1,0 +1,23 @@
+{
+  "name": "vex-iq-mcp",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs",
+    "tunnel": "node tunnel.mjs",
+    "test": "node --test test/*.test.mjs",
+    "build:firmware": "node build-firmware.mjs",
+    "check:mcp": "node check-remote.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.25.0",
+    "express": "^5.1.0",
+    "ws": "^8.18.0",
+    "zod": "^4.6.7"
+  },
+  "description": "Local Web Bluetooth controls and an HTTPS MCP bridge for VEX IQ 2nd-generation robots",
+  "engines": {
+    "node": ">=22"
+  }
+}
