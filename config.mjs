@@ -2,7 +2,7 @@ import {z} from 'zod';
 import {createHash} from 'node:crypto';
 export const types=['none','motor','pneumatic','distance','optical','bumper','touchled','sonar','color','gyro'];
 export const configSchema=z.array(z.enum(types)).length(12);
-export const configId=c=>createHash('sha256').update(JSON.stringify({protocol:5,ports:c})).digest('hex').slice(0,12);
+export const configId=(c,runtime='cpp')=>createHash('sha256').update(JSON.stringify({protocol:runtime==='python'?'python-1':5,ports:c})).digest('hex').slice(0,12);
 export const port=z.number().int().min(1).max(12);
 export const speed=z.number().int().min(-100).max(100);
 // IQ firmware represents durations as signed 32-bit milliseconds. Null is continuous.

@@ -1,0 +1,97 @@
+import base64
+import contextlib
+import io
+import json
+import math
+import pathlib
+import sys
+import types
+
+class FakeDevice:
+    def __init__(self, *args): self.speed = 0; self.pump = False
+    def installed(self): return True
+    def spin(self, direction, speed, units): self.speed = speed
+    def stop(self, *args): self.speed = 0
+    def position(self, *args): return 12
+    def velocity(self, *args): return self.speed
+    def pump_on(self): self.pump = True
+    def pump_off(self): self.pump = False
+    def extend(self, cylinder): self.cylinder = (cylinder, True)
+    def retract(self, cylinder): self.cylinder = (cylinder, False)
+
+clock = [0]
+stopped = [False]
+class FakeBrain:
+    def __init__(self):
+        self.timer = types.SimpleNamespace(time=lambda *_: clock[0])
+        self.battery = types.SimpleNamespace(capacity=lambda: 90, voltage=lambda: 8.0)
+        self.button = types.SimpleNamespace(pressing=lambda: False)
+        self.screen = types.SimpleNamespace(clear_screen=lambda: None, set_cursor=lambda *_: None, print=lambda text: None)
+    def program_stop(self): stopped[0] = True
+
+class FakeInertial:
+    def __init__(self): self.angle = 0
+    def installed(self): return True
+    def heading(self): return self.angle % 360
+    def rotation(self): return self.angle
+    def is_calibrating(self): return False
+    def calibrate(self): pass
+
+vex = types.ModuleType('vex')
+vex.Brain = FakeBrain; vex.Inertial = FakeInertial
+for name in ('Motor', 'Pneumatic', 'Distance', 'Optical', 'Bumper', 'Touchled', 'Sonar', 'ColorSensor', 'Gyro'): setattr(vex, name, FakeDevice)
+vex.Ports = types.SimpleNamespace(**{'PORT' + str(i): i for i in range(1, 13)})
+for name in ('MSEC', 'PERCENT', 'BRAKE', 'FORWARD', 'DEGREES', 'MM', 'CYLINDER1', 'CYLINDER2'): setattr(vex, name, name)
+vex.Thread = lambda fn: fn()
+vex.wait = lambda *_: None
+vex.SoundType = types.SimpleNamespace(SIREN='siren')
+sys.modules['vex'] = vex; sys.modules['ujson'] = json
+sys.modules['ubinascii'] = types.SimpleNamespace(a2b_base64=base64.b64decode)
+source = pathlib.Path('python-kernel.py').read_text().replace('__IQ_CONFIG__', repr(['motor', 'pneumatic', 'motor'] + ['none'] * 9)).replace('__IQ_CONFIG_ID__', 'test-hash')
+env = {'__name__': 'kernel_test'}
+exec(compile(source, 'python-kernel.py', 'exec'), env)
+output = io.StringIO()
+def command(number, payload): env['_iq_handle'](str(number) + ' ' + payload + '\n')
+def code(number, job, text, mode='exec'):
+    payload = base64.b64encode(json.dumps({'code': text, 'mode': mode}).encode()).decode()
+    command(number, '24 0 0 0 ' + job + ' ' + payload)
+with contextlib.redirect_stdout(output):
+    command(1, '1 0 0 0')
+    code(2, 'a', 'from vex import *\narm = Motor(Ports.PORT1)\ncounter = 40\nprint("hello")')
+    code(3, 'b', 'counter += 2')
+    code(4, 'c', 'counter', 'eval')
+    assert env['_iq_job']['status'] == 'completed'
+    assert env['_iq_job']['result'] == '42'
+    assert env['_iq_armed'] is True
+    assert env['_iq_env']['arm'].installed()
+    command(5, '9 25 2 0 1 100 3 -80')
+    assert env['_iq_devices'][1].speed == 100 and env['_iq_devices'][3].speed == -80
+    clock[0] = 30; env['_iq_watchdog_tick']()
+    assert env['_iq_devices'][1].speed == 0 and env['_iq_devices'][3].speed == 0
+    command(6, '6 2 -1 0'); assert env['_iq_devices'][2].pump is True
+    command(7, '5 2 1 1'); assert env['_iq_devices'][2].cylinder == ('CYLINDER1', True)
+    command(8, '3 0 0 0')
+    payload = base64.b64encode(json.dumps({'code': 'chunked = counter + 8', 'mode': 'exec'}).encode()).decode()
+    command(9, '20 0 0 0')
+    for index in range(0, len(payload), 16): command(10, '21 0 0 0 ' + payload[index:index+16])
+    command(11, '22 0 0 0 chunked-job')
+    assert env['_iq_env']['chunked'] == 50
+    env['_iq_calibrated'] = True
+    command(12, '10 1 1000 35 5000 100 1 1 1 -3')
+    env['_iq_imu'].angle = 10; env['_iq_watchdog_tick']()
+    clock[0] = 200; env['_iq_watchdog_tick']()
+    assert env['_iq_turn']['status'] == 'completed'
+    clock[0] = 1500; env['_iq_watchdog_tick']()
+    assert env['_iq_armed'] is False and stopped[0] is True
+    assert env['_iq_devices'][2].pump is False
+    stopped[0] = False
+    command(13, '1 0 0 0')
+    code(14, 'error-job', 'raise ValueError("bad snippet")')
+    assert env['_iq_job']['status'] == 'failed' and env['_iq_job']['error'] == 'bad snippet'
+    assert stopped[0] is True and env['_iq_armed'] is False
+records = [json.loads(line[line.index('\x1eIQMCP ') + 7:]) for line in output.getvalue().split('\n') if '\x1eIQMCP ' in line]
+snapshot = next(record for record in records if record['id'] == 8)
+assert snapshot['runtime'] == 'python' and snapshot['configId'] == 'test-hash'
+assert snapshot['inertial']['installed'] is True
+assert snapshot['python_job']['result'] == '42'
+print('Resident Python: direct exec/eval, persistent globals, VEX objects, code chunks, mapped controls, turn completion and watchdog stop passed.')

@@ -12,3 +12,6 @@ drivetrain-config.json
 .ngrok-authtoken
 .wrangler/
 .dev.vars*
+
+python-settings.json
+__pycache__/

@@ -7,8 +7,9 @@ A local control site and MCP server for an **IQ 2nd-generation brain**, using We
 - Node.js 22 or later (Node 24 recommended) and npm.
 - Chrome or Edge with Web Bluetooth, on the same computer as the server.
 - VEX IQ **2nd-generation** brain with current VEXos. This is not an IQ1 bridge.
-- VEX Robotics VS Code extension, an installed IQ2 C++ SDK, and its C++ toolchain/project template. Create an IQ2 C++ project and download the toolchain in the extension before building.
-- `cloudflared` for ChatGPT web access; no Cloudflare account or OpenAI API key is required by this local bridge. Custom MCP access in ChatGPT depends on your account/workspace policies.
+- For immediate Python: VEX Python VM installed on the brain (the app checks this before writing the resident bridge). No local compiler is needed.
+- For optional native C++: VEX Robotics VS Code extension with the IQ2 C++ SDK/toolchain and project template.
+- For a fixed ChatGPT endpoint: a free ngrok account/domain and locally saved authtoken. The included official Node SDK is used; no standalone ngrok executable is needed. Temporary Cloudflare Quick Tunnels are also available. Custom MCP access depends on ChatGPT account/workspace policies.
 
 The hardware path was built on macOS. Compiler discovery also supports VEX installations on Windows/Linux, but those platforms have not had live hardware verification.
 
@@ -26,9 +27,13 @@ Open http://localhost:5180 in Chrome or Edge. The site listens on loopback only.
 1. Power on your IQ2 brain. Close VEXcode or other apps using its Bluetooth connection.
 2. Click **Pair Bluetooth**, select the brain, and enter the four-digit code on its display.
 3. Set each smart port to the attached device and click **Save port map**.
-4. Select a program slot (default 8), then **Build & install via Bluetooth**. This overwrites that slot and runs the control program. Compilation uses the installed VEX VS Code C++ SDK/toolchain; there is no USB transfer or Python VM requirement.
-5. Wait for verification. If reconnecting to an already-installed program, run its slot on the brain and click **Verify running bridge**.
-6. Enable robot control locally. Motor, pneumatic and brain display/sound tools now work. Sensor reads work while disarmed.
+4. In **Immediate · Resident Python**, select a bridge slot (default 6) and click **Install Python bridge once** while disarmed. This replaces that slot. If the Python VM is missing, set up Python support with VEXcode first; the installer refuses to overwrite the program when it cannot verify the VM.
+5. Wait for verification, then enable robot control locally.
+6. Enter a snippet and click **Run snippet now**, or use MCP `run_python_code`. Snippets go over the existing stdin connection without rebuilding, downloading or restarting a program. Variables and objects persist.
+
+If reconnecting after the Python program stopped, use **Resume Python bridge**. This runs the installed slot again and clears variables; it does not download a program. After emergency stop, error or lost connection, resume and locally enable control again.
+
+For the optional C++ resident bridge, select its slot (default 8) and use **Build & install via Bluetooth**. That mode uses the VEX toolchain and does not require the Python VM. Native C++ edits still compile/download/restart; they are not the immediate execution path.
 
 If the VEX toolchain is missing, install VEX's VS Code extension, create an IQ2 C++ project and use its Download Toolchain command. The generated source can also be opened from the site for inspection.
 
@@ -62,7 +67,7 @@ Heartbeats are forwarded on incoming WebSocket tick messages rather than a brows
 
 ## Tools and readings
 
-`robot_status`, `read_sensors`, `stop_all`, `run_motor`, `run_motors`, `run_sequence`, `sequence_status`, `cancel_sequence`, `set_cylinder`, `run_pump`, `brain_screen`, `brain_sound`, `calibrate_inertial`, `turn_by`, `turn_to_heading`, `run_vex_code`, `native_code_status`, `read_robot_console`, `return_to_bridge`.
+`run_python_code`, `python_status`, `resume_python_bridge`, `robot_status`, `read_sensors`, `stop_all`, `run_motor`, `run_motors`, `run_sequence`, `sequence_status`, `cancel_sequence`, `set_cylinder`, `run_pump`, `brain_screen`, `brain_sound`, `calibrate_inertial`, `turn_by`, `turn_to_heading`, `run_vex_code`, `native_code_status`, `read_robot_console`, `return_to_bridge`.
 
 Supported port types: motor, pneumatic, distance, optical, bumper, touch LED, ultrasonic sonar, legacy color, and gyro. Brain battery percentage/voltage and built-in inertial heading are included in fresh sensor reads. The built-in inertial supports calibration and closed-loop turns. External gyro calibration is not exposed by this version. Disconnected devices are marked `installed: false`; ignore their numeric values. `pump_requested` reports the commanded pump state, not a pressure reading. AI vision and camera streams are not implemented. Motion acknowledgement means the command was accepted, not that motion completed.
 
@@ -93,7 +98,7 @@ To verify the current HTTPS MCP connection without moving the robot, run `node c
 
 ## Files kept local
 
-`.bridge-secret`, `.tunnel-url`, `.tunnel-config.json`, `.ngrok-authtoken`, `robot-config.json`, `node_modules/`, `tools/`, generated firmware artifacts and log files are ignored. Each checkout generates a fresh 256-bit access key at first startup. Use the site to enter your port map; `robot-config.example.json` is only an example and is never loaded automatically.
+`.bridge-secret`, `.tunnel-url`, `.tunnel-config.json`, `.ngrok-authtoken`, `robot-config.json`, `python-settings.json`, `node_modules/`, `tools/`, generated firmware artifacts and log files are ignored. Each checkout generates a fresh 256-bit access key at first startup. Use the site to enter your port map; `robot-config.example.json` is only an example and is never loaded automatically.
 
 ## Ordered actions and full motor range
 
@@ -138,9 +143,9 @@ A fixed address does not guarantee continuous availability. The local server, tu
 
 The same C++ controller tested in native simulation runs on the brain every 20 ms. It slows near its target and requires 150 ms within tolerance before completing. Sensor/device faults, no angular progress for 1.5 seconds, timeout, the check button, emergency stop or connection loss stop the turn. Wrong direction configuration can cause initial movement before fault detection; test drivetrain signs at low speed in a clear area. This is feedback control, not a guarantee of mechanical accuracy on every build.
 
-## Native VEX IQ live-code
+## Native VEX IQ C++ compile/reload (not immediate)
 
-Use **Live code** in the app or MCP `run_vex_code` with complete C++ source containing `int main()`. The program is compiled with the installed native IQ2 SDK: its supported device/API calls are not restricted to a small MCP command allowlist. Constructors, sensors, motors, pneumatics, timers, screen, sound, events and threads use their normal VEX SDK semantics. Hardware attachment and the installed SDK/VEXos version still determine what is supported. This is actual ARM code running on the brain, not JavaScript emulation.
+For the slower native C++ alternative, use **Native C++ · compile & reload** in the app or MCP `run_vex_code` with complete C++ source containing `int main()`. The program is compiled with the installed native IQ2 SDK: its supported device/API calls are not restricted to a small MCP command allowlist. Constructors, sensors, motors, pneumatics, timers, screen, sound, events and threads use their normal VEX SDK semantics. Hardware attachment and the installed SDK/VEXos version still determine what is supported. This is actual ARM code running on the brain, not JavaScript emulation.
 
 ```cpp
 #include "vex.h"
@@ -165,3 +170,33 @@ Enable control locally before starting live code. The edit cycle first stops/dis
 `native_code_status` exposes compiler diagnostics, transfer/execution state and return code. `return_to_bridge` runs the resident bridge slot again, verifies it, and leaves control disarmed. This also recovers from a native program that exited the whole runtime.
 
 Native compilation currently requires macOS `sandbox-exec`. The compiler is denied home-directory file contents except its SDK/toolchain and temporary build directory, cannot use the network, and receives a reduced environment. This prevents C++ preprocessor includes from reading normal home-directory credentials. Source/compiled scratch programs, account tokens and runtime configuration are not uploaded to GitHub.
+
+## Immediate Python live-code
+
+The **resident Python bridge** is the primary live-code implementation. It runs on the brain using its VEX MicroPython VM. Install its program once per port-map configuration. It is independent of the native C++ compiler. The kernel exposes every public name in the installed `vex` Python module to snippets; `from vex import *` and supported built-in modules are also available. The available API is the brain's VEX **Python** API, not C++ syntax or desktop CPython. See the [official Python reference](https://api.vex.com/iq2/home/python/index.html) and [MicroPython libraries](https://api.vex.com/iq2/home/python/Micropython_libraries.html).
+
+Predefined globals are `brain`, `brain_inertial`, and `devices` (mapped devices indexed by smart port). Your own variables, functions and device objects persist between snippets:
+
+```python
+# First snippet
+from vex import *
+arm = Motor(Ports.PORT6)
+counter = 0
+```
+
+```python
+# Next snippet — no program download/restart
+counter += 1
+print(counter)
+print(brain_inertial.heading())
+```
+
+`run_python_code({code: "...", mode: "exec"})` executes statements in that persistent environment. `mode: "eval"` evaluates an expression and puts its representation in the job result. `python_status` reports readiness and snippet status/result/error; `read_robot_console` provides `print` output. A short snippet is one framed stdin request; larger snippets use multiple source-data chunks. There is **no compile, program download, slot-run, restart, or fixed startup sleep in the snippet submission path**. Actual response time still depends on source size, Bluetooth, interpreter load and how long the user code runs; this is not a hard real-time latency guarantee.
+
+Only one snippet executes at a time. A looping snippet should call VEX `wait` regularly so other work can run. Code runs on the robot, not on the Mac. The brain's VM memory/source limits still apply. Standard stdin is reserved for bridge messages. Successful snippet completion leaves actuators and arming as your code set them; use subsequent commands to stop them as needed.
+
+Emergency stop, a snippet exception, or connection-loss watchdog ends the Python project when user code has run, including user-created threads. Resume the installed bridge afterward; globals are reset and local re-arming is required. This avoids detached user threads continuing after a stop. The brain check button and physical power control remain available. Read-only structured sensor requests work while a resident bridge is running and disarmed; a terminated project must be resumed first.
+
+Use `run_python_code` for requests for immediate live execution. `run_vex_code` remains the slower C++ compile/reload alternative and explicitly refuses to pretend it is the immediate Python path. Return to the C++ resident bridge before using it.
+
+Tests execute the actual kernel under a mocked VEX module to check persistent exec/eval, mapped commands, chunk loading, inertial turns and watchdog behavior. MCP integration tests check one-time Python installation followed by snippets with no further program downloads. A physical brain is still required to verify the installed VM, available modules and real Bluetooth latency.

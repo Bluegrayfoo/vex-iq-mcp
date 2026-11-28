@@ -34,6 +34,7 @@ export class NativeCode {
  observe(line){try{const marker=line.lastIndexOf('\x1eIQLIVE ');if(marker>=0)line=line.slice(marker+8);const event=JSON.parse(line).live_code;if(event&&this.job?.id===event.id){this.job.status=event.status;this.job.return_code=event.return_code;this.job.finished_at=new Date().toISOString();this.bridge.armed=false;}}catch{}}
  async stop(){this.cancel('Emergency stop requested');this.bridge.armed=false;this.bridge.ready=false;this.active=false;const result=await this.bridge.request({action:'stop'},{allowUnready:true,priority:true,timeoutMs:15000});return result;}
  start(code,{slot=7,bridge_slot=8}={}){
+  if(this.bridge.runtime==='python')throw Error('Use return_to_bridge to restore the C++ resident bridge before compiling native C++. Immediate live code uses run_python_code.');
   if(!Number.isInteger(slot)||slot<1||slot>8||!Number.isInteger(bridge_slot)||bridge_slot<1||bridge_slot>8||slot===bridge_slot)throw Error('Choose different scratch and bridge slots between 1 and 8.');
   if(!this.bridge.armed||!this.bridge.ready||!this.bridge.socket)throw Error('Connect, verify and enable robot control locally before running native code.');
   if(this.bridge.sequence?.status==='running'||this.bridge.pending.size||['compiling','transferring','starting'].includes(this.job?.status))throw Error('Wait for or cancel the current robot job first.');
