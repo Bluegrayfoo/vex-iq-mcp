@@ -1,8 +1,9 @@
 import fs from 'node:fs';
+import {brainLogo} from './logo.mjs';
 import {randomUUID} from 'node:crypto';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {configId} from './config.mjs';
-export function pythonKernel(config){return fs.readFileSync(new URL('./python-kernel.py',import.meta.url),'utf8').replace('__IQ_CONFIG__',JSON.stringify(config)).replace('__IQ_CONFIG_ID__',configId(config,'python'));}
+export function pythonKernel(config){return fs.readFileSync(new URL('./python-kernel.py',import.meta.url),'utf8').replace('__IQ_LOGO_BASE64__',brainLogo.runs_base64).replace('__IQ_CONFIG__',JSON.stringify(config)).replace('__IQ_CONFIG_ID__',configId(config,'python'));}
 export function pythonBootstrap(){return fs.readFileSync(new URL('./python-bootstrap.py',import.meta.url),'utf8');}
 export function pythonBlocks(config){
  const source=pythonKernel(config).replace(/\nif __name__ == '__main__':[\s\S]*$/, '\n');

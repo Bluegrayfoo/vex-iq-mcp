@@ -453,8 +453,21 @@ def _iq_handle(line):
         else: raise ValueError('Unknown Python bridge operation')
     _iq_reply(number)
 
+_iq_logo_data = _iq_b64.a2b_base64('__IQ_LOGO_BASE64__')
+
+def _iq_show_logo():
+    screen = _iq_brain.screen
+    screen.clear_screen(_iq_vex.Color.BLACK)
+    screen.set_origin(0, 0)
+    screen.set_pen_color(_iq_vex.Color.WHITE)
+    screen.set_pen_width(1)
+    data = _iq_logo_data
+    for i in range(0, len(data), 3):
+        screen.draw_line(32 + data[i + 1], 6 + data[i], 32 + data[i + 2], 6 + data[i])
+
 def _iq_main():
     _iq_halt()
+    _iq_show_logo()
     Thread(_iq_watchdog)
     print('IQ Python resident bridge ready')
     while True:

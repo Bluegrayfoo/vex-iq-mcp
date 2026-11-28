@@ -203,7 +203,7 @@ Tests execute the actual kernel under a mocked VEX module to check persistent ex
 
 ## iPhone companion and navigation
 
-Open your fixed tunnel origin followed by `/iphonex` in iPhone Safari (for example `https://your-fixed-domain.ngrok-free.dev/iphonex`). Refresh the Mac control page at `http://localhost:5180`, click **Generate pairing code**, and enter that code on the phone within five minutes. Pairing creates a separate temporary phone credential; the private MCP endpoint key never goes to the phone. Pairing and tokens are reset when the server restarts. A new pairing revokes the previous phone.
+Open your fixed tunnel origin followed by `/iphonex` in iPhone Safari (for example `https://your-fixed-domain.ngrok-free.dev/iphonex`). Refresh the Mac control page at `http://localhost:5180`, click **Generate pairing code**, and enter that code on the phone within five minutes. Pairing creates a separate temporary phone credential; the private MCP endpoint key never goes to the phone. The phone credential is saved privately on the Mac, and the tab retains its credential in session storage. Refreshes, server restarts, temporary disconnections, and generating another pairing code do not revoke pairing. Closing the phone tab clears its session credential; Safari tab restoration may preserve a restored session. Reconnection restores access automatically while that credential remains in the tab.
 
 Tap **Enable camera** and **Enable speaker** on the phone, keep it upright in portrait orientation, and collapse the controls panel. The face uses a portrait layout with room for the notch and Safari toolbar. Keep Safari visible and the Mac Bluetooth page connected. Camera and microphone require HTTPS and Safari permission. Microphone recording additionally requires the explicit phone checkbox; **Stop camera & microphone** ends capture. No recording starts automatically. Safari may not provide battery or Wi-Fi details; those fields report unavailable rather than inventing values.
 
@@ -228,3 +228,11 @@ Memory allocation failures invalidate readiness and pending commands immediately
 ### Mac link versus Bluetooth
 
 The controls show the browser-to-Mac WebSocket separately from Bluetooth. A Mac-link interruption disarms remote control even if Bluetooth and the brain program remain running. Recovery clears the interruption notice; verify the running bridge and enable control locally before movement. Keep one Mac controls tab open. Additional tabs report that the bridge is owned by another tab and cannot detach that tab's connection. Genuine connection loss still uses the existing watchdog and requires local re-arming.
+
+### Camera-only viewer and brain logo
+
+Open `http://localhost:5180/cam` on the Mac for the phone's live camera view with one flip-camera button. For another device, use **Camera view on other devices** in the Mac controls: that link grants viewing access without sharing the robot MCP key. Camera footage is not exposed at an unauthenticated public endpoint. The phone must have its camera enabled and Safari visible. Frames stream at up to five per second while viewers are watching; no frames are stored on disk.
+
+Phone pairing now survives Mac server restarts using the private `.phone-token` file. The camera viewer's private link also remains stable using `.camera-view-token`. Neither file is committed. For this first upgrade from in-memory credentials, refresh the phone and pair once more; subsequent restarts do not require pairing again.
+
+The resident bridge starts with a large, centered OpenAI Blossom on the Brain display. Python uses about 1 KB of precomputed line data instead of a framebuffer or image decoder. Resume the updated Python bridge to load the display change; C++ users install the updated bridge once. Explicit screen-writing commands can replace the default display. Logo ownership and source attribution are in `assets/README.md`.

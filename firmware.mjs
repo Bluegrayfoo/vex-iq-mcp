@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import {cppLogo} from './logo.mjs';
 import {configId,configSchema} from './config.mjs';
 export function firmware(config){
  config=configSchema.parse(config);
@@ -14,6 +15,7 @@ export function firmware(config){
 #include <stdarg.h>
 using namespace vex;
 brain Brain;
+${cppLogo()}
 inertial Imu;
 ${config.map((t,i)=>t==='none'?'':`${cls[t]} d${i+1}(PORT${i+1});`).join('\n')}
 mutex guard;
@@ -39,7 +41,7 @@ void append(char* buffer,int &used,const char* format,...){if(used>=4095)return;
 void snapshot(long id){int used=0;append(snap,used,"\\036IQMCP {\\"id\\":%ld,\\"ok\\":true,\\"configId\\":\\"${configId(config)}\\",\\"armed\\":%s,\\"battery_pct\\":%u,\\"battery_volts\\":%.2f,\\"heading_deg\\":%.2f,\\"sensors\\":[",id,armed?"true":"false",(unsigned)Brain.Battery.capacity(),Brain.Battery.voltage(),Imu.heading());bool comma=false;
 ${telemetry}
 append(snap,used,"],\\"inertial\\":{\\"installed\\":%s,\\"calibrating\\":%s,\\"calibrated\\":%s,\\"rotation_deg\\":%.2f,\\"turn\\":{\\"id\\":%ld,\\"status\\":\\"%s\\",\\"target_rotation_deg\\":%.2f,\\"error_deg\\":%.2f,\\"reason\\":\\"%s\\"}}}\\n",Imu.installed()?"true":"false",(imuCalibrating||Imu.isCalibrating())?"true":"false",imuCalibrated?"true":"false",Imu.rotation(),Turn.id,Turn.status(),Turn.target,Turn.error,Turn.reason);printf("%s",snap);}
-int main(){setvbuf(stdout,NULL,_IONBF,0);setvbuf(stdin,NULL,_IONBF,0);halt();Brain.Screen.print("IQ MCP - DISARMED");thread safety(watchdog);char line[160];
+int main(){setvbuf(stdout,NULL,_IONBF,0);setvbuf(stdin,NULL,_IONBF,0);halt();showOpenAILogo();thread safety(watchdog);char line[160];
 while(fgets(line,sizeof(line),stdin)){
 // Discard oversized frames rather than executing a truncated command.
 if(!strchr(line,'\\n')){int c;while((c=getchar())!='\\n'&&c!=EOF){}continue;}

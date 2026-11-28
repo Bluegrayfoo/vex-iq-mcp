@@ -38,6 +38,7 @@ class FakeInertial:
     def calibrate(self): pass
 
 vex = types.ModuleType('vex')
+vex.Color = types.SimpleNamespace(BLACK='black', WHITE='white')
 vex.Brain = FakeBrain; vex.Inertial = FakeInertial
 for name in ('Motor', 'Pneumatic', 'Distance', 'Optical', 'Bumper', 'Touchled', 'Sonar', 'ColorSensor', 'Gyro'): setattr(vex, name, FakeDevice)
 vex.Ports = types.SimpleNamespace(**{'PORT' + str(i): i for i in range(1, 13)})
@@ -47,7 +48,7 @@ vex.wait = lambda *_: None
 vex.SoundType = types.SimpleNamespace(SIREN='siren')
 sys.modules['vex'] = vex; sys.modules['ujson'] = json
 sys.modules['ubinascii'] = types.SimpleNamespace(a2b_base64=base64.b64decode)
-source = pathlib.Path('python-kernel.py').read_text().replace('__IQ_CONFIG__', repr(['motor', 'pneumatic', 'motor'] + ['none'] * 9)).replace('__IQ_CONFIG_ID__', 'test-hash')
+source = pathlib.Path('python-kernel.py').read_text().replace('__IQ_CONFIG__', repr(['motor', 'pneumatic', 'motor'] + ['none'] * 9)).replace('__IQ_CONFIG_ID__', 'test-hash').replace('__IQ_LOGO_BASE64__', json.loads(pathlib.Path('assets/openai-logo-runs.json').read_text())['runs_base64'])
 env = {'__name__': 'kernel_test'}
 if len(sys.argv) > 1 and sys.argv[1] == 'staged':
     package = json.load(sys.stdin)
@@ -161,3 +162,12 @@ with contextlib.redirect_stdout(output):
     assert 'Obstacle' in env['_iq_guard']['reason']
     assert all(env['_iq_devices'][p].speed == 0 for p in (1, 3))
 print('Encoder straight/reverse/arc, odometry, reversed motors, completion arming and collision guard passed.')
+
+# Check the actual drawing coordinates without starting hardware threads.
+logo_lines=[]
+env['_iq_brain'].screen=types.SimpleNamespace(clear_screen=lambda *_: None,set_origin=lambda *_: None,set_pen_color=lambda *_: None,set_pen_width=lambda *_: None,draw_line=lambda *line:logo_lines.append(line))
+env['_iq_show_logo']()
+assert len(logo_lines)>300
+assert min(line[0] for line in logo_lines)>=32 and max(line[2] for line in logo_lines)<=127
+assert min(line[1] for line in logo_lines)>=6 and max(line[3] for line in logo_lines)<=101
+print('Centered OpenAI brain logo drawing passed.')

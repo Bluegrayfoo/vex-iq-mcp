@@ -17,3 +17,6 @@ python-settings.json
 __pycache__/
 
 drivetrain-geometry.json
+
+.phone-token
+.camera-view-token

@@ -30,5 +30,5 @@ export function createPhoneConnection({url,status,onState,onCommand,onEvent,WebS
   }
   function stop(){stopped=true;clearRetry();const previous=socket;socket=null;previous?.close();onState('Disconnected');}
   function reconnect(){stop();start();}
-  return {start,stop,reconnect,sendStatus:()=>send(socket,{status:diagnostics()})};
+  return {start,stop,reconnect,sendStatus:()=>send(socket,{status:diagnostics()}),sendFrame:frame=>send(socket,{frame})};
 }
