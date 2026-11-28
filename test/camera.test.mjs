@@ -32,7 +32,7 @@ test('camera-only view protects footage, streams fresh JPEG bytes and forwards f
   const response=await fetch(f.base+'/phone/camera-stream',{headers:{Cookie:cookie}});assert.equal(response.status,200);reader=response.body.getReader();
   ws.send(JSON.stringify({frame:{data:Buffer.from([255,216,1,2,255,217]).toString('base64'),mimeType:'image/jpeg',captured_at:Date.now()}}));const chunk=await reader.read();assert.match(Buffer.from(chunk.value).toString(),/Content-Type: image\/jpeg/);assert.equal(phone.viewers,1);assert.ok(phone.frame.received_at);
   const flip=await fetch(f.base+'/phone/camera-flip',{method:'POST',headers:{Cookie:cookie}}).then(r=>r.json());assert.equal(flip.facing,'user');
-  await reader.cancel();reader=null;
+  await reader.cancel();reader=null;for(let i=0;i<50&&phone.viewers;i++)await new Promise(r=>setTimeout(r,10));assert.equal(phone.viewers,0,'closed viewers must be removed');assert.equal(phone.cameraEvents.listenerCount('frame'),0);
  }finally{await reader?.cancel();ws?.terminate();await f.close();}
 });
 test('local camera view needs no extra sign-in and empty phone tokens never authorize remote viewers',async()=>{

@@ -2,3 +2,6 @@
 
 /* Portrait iPhone layout, with room for the notch and Safari toolbar. */
 #face{top:env(safe-area-inset-top,0px);bottom:env(safe-area-inset-bottom,0px);height:calc(100% - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px))}details{max-height:60vh;overflow-y:auto;padding-bottom:max(12px,env(safe-area-inset-bottom,0px))}details:not([open]){max-height:none}
+
+/* Keep the camera decoding in Safari without displaying it over the face. */
+#video{position:fixed;top:0;left:0;width:2px;height:2px;opacity:.01;pointer-events:none}
