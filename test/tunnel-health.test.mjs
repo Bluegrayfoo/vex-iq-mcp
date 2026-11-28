@@ -1,0 +1,6 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {createTunnelHealth} from '../tunnel-health.mjs';
+test('a stuck tunnel restarts after two public failures while the Mac server stays healthy',async()=>{let restarts=0;const check=createTunnelHealth({localUrl:'local',publicUrl:'public',probe:async url=>url==='local',restart:()=>restarts++});await check();assert.equal(restarts,0);await check();assert.equal(restarts,1);await check();assert.equal(restarts,1);});
+test('a local server outage does not restart ngrok and a healthy public check clears failures',async()=>{let local=true,remote=false,restarts=0;const check=createTunnelHealth({localUrl:'local',publicUrl:'public',probe:async url=>url==='local'?local:remote,restart:()=>restarts++});await check();remote=true;await check();remote=false;await check();assert.equal(restarts,0);local=false;await check();local=true;await check();assert.equal(restarts,0);});
+test('slow health probes never overlap',async()=>{let release,calls=0;const check=createTunnelHealth({localUrl:'local',publicUrl:'public',probe:async()=>{calls++;return new Promise(r=>release=r);},restart:()=>{}});const running=check();await check();assert.equal(calls,1);release(false);await running;});
