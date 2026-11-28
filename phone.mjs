@@ -23,7 +23,7 @@ export class Phone {
  mount(app,root){
   app.use('/phone',(_q,r,next)=>{r.set('Cache-Control','no-store');r.set('Referrer-Policy','no-referrer');r.set('X-Content-Type-Options','nosniff');next();});
   app.get('/iphonex',(_q,r)=>r.set('Cache-Control','no-store').set('Referrer-Policy','no-referrer').set('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; media-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'").sendFile(path.join(root,'public/phone/index.html')));
-  app.get('/phone/:file',(q,r,next)=>{if(!['face.js','face.css','connection.js','cam.js','cam.css','face-shapes.js','face-animator.js','camera-frame.js'].includes(q.params.file))return next();r.sendFile(path.join(root,'public/phone',q.params.file));});
+  app.get('/phone/:file',(q,r,next)=>{if(!['face.js','face.css','connection.js','cam.js','cam.css','face-shapes.js','face-animator.js','camera-frame.js','voice.js'].includes(q.params.file))return next();r.sendFile(path.join(root,'public/phone',q.params.file));});
   app.post('/phone/pair',(q,r)=>{
    if(Date.now()-(this.lastAttempt||0)<1500)return r.status(429).json({error:'Wait a moment before retrying.'});this.lastAttempt=Date.now();
    if(Date.now()>this.expires||typeof q.body.code!=='string'||q.body.code.length!==this.code.length||!this.code||!timingSafeEqual(Buffer.from(q.body.code),Buffer.from(this.code)))return r.status(403).json({error:'Pairing code invalid or expired.'});
