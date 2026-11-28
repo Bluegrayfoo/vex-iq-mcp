@@ -236,3 +236,7 @@ Open `http://localhost:5180/cam` on the Mac for the phone's live camera view wit
 Phone pairing now survives Mac server restarts using the private `.phone-token` file. The camera viewer's private link also remains stable using `.camera-view-token`. Neither file is committed. For this first upgrade from in-memory credentials, refresh the phone and pair once more; subsequent restarts do not require pairing again.
 
 The resident bridge starts with a large, centered OpenAI Blossom on the Brain display. Python uses about 1 KB of precomputed line data instead of a framebuffer or image decoder. Resume the updated Python bridge to load the display change; C++ users install the updated bridge once. Explicit screen-writing commands can replace the default display. Logo ownership and source attribution are in `assets/README.md`.
+
+### ρ expression transitions
+
+The portrait face morphs the actual contours of each eye, eyebrow and mouth over `transition_ms`, while blending color, brightness and eye direction. If another expression arrives mid-transition, motion continues from the displayed shape. Blinking, winking, laughter and celebration use the same renderer. Thinking dots and sleepy symbols animate independently. Reduced-motion preferences disable continuous decorative movement.
