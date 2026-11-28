@@ -95,3 +95,53 @@ assert snapshot['runtime'] == 'python' and snapshot['configId'] == 'test-hash'
 assert snapshot['inertial']['installed'] is True
 assert snapshot['python_job']['result'] == '42'
 print('Resident Python: direct exec/eval, persistent globals, VEX objects, code chunks, mapped controls, turn completion and watchdog stop passed.')
+
+# Exercise the actual encoder loop with independent, reversed drive motors.
+env['_iq_had_code'] = False
+env['_iq_config'][3] = 'distance'
+env['_iq_devices'][4] = FakeDevice()
+env['_iq_devices'][4].object_distance = lambda *_: 1000
+for port in (1, 3):
+    device = env['_iq_devices'][port]
+    device.angle = 0
+    device.position = lambda *_, d=device: d.angle
+
+def motion_command(number, data):
+    command(number, '25 0 0 0 ' + base64.b64encode(json.dumps(data).encode()).decode())
+
+def advance_motion():
+    for _ in range(1200):
+        clock[0] += 20
+        env['_iq_last_beat'] = clock[0]
+        for port in (1, 3):
+            d = env['_iq_devices'][port]
+            d.angle += d.speed * .08
+        env['_iq_watchdog_tick']()
+        if env['_iq_motion']['status'] != 'running': break
+    assert env['_iq_motion']['status'] == 'completed', env['_iq_motion']
+    assert env['_iq_armed'] is True
+    assert all(env['_iq_devices'][p].speed == 0 for p in (1, 3))
+
+with contextlib.redirect_stdout(output):
+    command(30, '1 0 0 0')
+    motion_command(31, {'action': 'configure', 'left': [{'port': 1, 'reversed': False}], 'right': [{'port': 3, 'reversed': True}], 'wheel_circumference_mm': 200, 'track_width_mm': 150, 'gear_ratio': 1})
+    motion_command(32, {'action': 'move', 'left_mm': 250, 'right_mm': 250, 'speed': 40, 'timeout_ms': 20000, 'hold_heading': True})
+    advance_motion()
+    assert 245 < env['_iq_pose']['x_mm'] < 255
+    assert abs(env['_iq_pose']['y_mm']) < 1
+    motion_command(33, {'action': 'move', 'left_mm': -100, 'right_mm': -100, 'speed': 30, 'timeout_ms': 20000})
+    advance_motion()
+    assert 145 < env['_iq_pose']['x_mm'] < 155
+    motion_command(34, {'action': 'move', 'left_mm': 180, 'right_mm': 80, 'speed': 30, 'timeout_ms': 20000})
+    advance_motion()
+    assert 35 < env['_iq_pose']['heading_deg'] < 42
+    motion_command(35, {'action': 'guard', 'enabled': True, 'ports': [4], 'clearance_mm': 150})
+    motion_command(36, {'action': 'move', 'left_mm': 100, 'right_mm': 100, 'speed': 30, 'timeout_ms': 20000})
+    env['_iq_devices'][4].object_distance = lambda *_: 100
+    clock[0] += 20
+    env['_iq_watchdog_tick']()
+    assert env['_iq_armed'] is False
+    assert env['_iq_motion']['status'] == 'failed'
+    assert 'Obstacle' in env['_iq_guard']['reason']
+    assert all(env['_iq_devices'][p].speed == 0 for p in (1, 3))
+print('Encoder straight/reverse/arc, odometry, reversed motors, completion arming and collision guard passed.')

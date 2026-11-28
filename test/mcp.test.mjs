@@ -30,7 +30,21 @@ test('MCP HTTP transport discovers tools, reads sensors and enforces emergency s
   assert.equal((await local('verify',{})).status,200);
   client=new Client({name:'test',version:'1.0.0'});
   await client.connect(new StreamableHTTPClientTransport(new URL('http://localhost:5191'+info.mcpPath)));
-  const list=await client.listTools();assert.equal(list.tools.length,22);assert.ok(!list.tools.some(t=>/arm|download|execute/i.test(t.name)));
+  const list=await client.listTools();assert.ok(list.tools.length>=50);assert.ok(!list.tools.some(t=>/arm|download|execute/i.test(t.name)));
+  for(const name of ['get_camera_frame','speak','set_expression','drive_distance','get_odometry','set_collision_guard','phone_status'])assert.ok(list.tools.some(t=>t.name===name),name);
+  assert.equal((await fetch('http://localhost:5191/iphonex')).status,200);
+  assert.equal((await fetch('http://localhost:5191/phone/../app.js')).status,404);
+  const pairing=(await local('phone/pair',{})).body;
+  assert.match(pairing.code,/^\d{6}$/);
+  const paired=await fetch('http://localhost:5191/phone/pair',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:pairing.code})}).then(r=>r.json());
+  const phone=new WebSocket('ws://localhost:5191/phone/connect?token='+paired.token);
+  await new Promise((r,j)=>{phone.once('open',r);phone.once('error',j);});
+  phone.on('message',d=>{const m=JSON.parse(d);if(!m.id)return;phone.send(JSON.stringify({id:m.id,result:m.action==='get_camera_frame'?{data:'/9j/test',mimeType:'image/jpeg',captured_at:Date.now(),width:640,height:480}:{expression:m.args.expression||'neutral'}}));});
+  try {
+   const image=await client.callTool({name:'get_camera_frame',arguments:{}});assert.equal(image.content[0].type,'image');assert.equal(image.content[0].mimeType,'image/jpeg');
+   const expression=await client.callTool({name:'set_expression',arguments:{expression:'love'}});assert.equal(JSON.parse(expression.content[0].text).expression,'love');
+   const invalid=await client.callTool({name:'look_at',arguments:{x:200,y:0}});assert.equal(invalid.isError,true);
+  }finally{phone.close();}
   let r=await client.callTool({name:'read_sensors',arguments:{}});assert.equal(JSON.parse(r.content[0].text).battery_pct,85);
   r=await client.callTool({name:'run_motor',arguments:{port:1,speed:20,duration_ms:500}});assert.equal(r.isError,true);
   assert.equal((await local('arm',{})).status,200);

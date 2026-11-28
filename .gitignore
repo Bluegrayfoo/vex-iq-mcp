@@ -15,3 +15,5 @@ drivetrain-config.json
 
 python-settings.json
 __pycache__/
+
+drivetrain-geometry.json
