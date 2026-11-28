@@ -1,4 +1,5 @@
 import {test} from 'node:test';
+import {once} from 'node:events';
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {mkdtemp,rm} from 'node:fs/promises';
@@ -48,6 +49,7 @@ test('MCP HTTP transport discovers tools, reads sensors and enforces emergency s
   let r=await client.callTool({name:'read_sensors',arguments:{}});assert.equal(JSON.parse(r.content[0].text).battery_pct,85);
   r=await client.callTool({name:'run_motor',arguments:{port:1,speed:20,duration_ms:500}});assert.equal(r.isError,true);
   assert.equal((await local('arm',{})).status,200);
+  const duplicate=new WebSocket('ws://localhost:5190/bridge',{origin:base});const duplicateClosed=once(duplicate,'close');await once(duplicate,'open');const [closeCode]=await duplicateClosed;assert.equal(closeCode,1008);assert.equal((await local('status')).body.armed,true,'a rejected second tab must not detach or disarm the owning tab');
   r=await client.callTool({name:'run_motor',arguments:{port:1,speed:20,duration_ms:500}});assert.equal(JSON.parse(r.content[0].text).accepted,true);
   r=await client.callTool({name:'turn_by',arguments:{degrees:90}});assert.equal(JSON.parse(r.content[0].text).status,'running');
   for(let i=0;i<30;i++){r=await client.callTool({name:'sequence_status',arguments:{}});if(JSON.parse(r.content[0].text).status==='completed')break;await new Promise(resolve=>setTimeout(resolve,10));}assert.equal(JSON.parse(r.content[0].text).status,'completed');

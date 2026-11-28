@@ -224,3 +224,7 @@ If the brain prints `MemoryError: memory allocation failed` and echoes numeric b
 The installed program now contains a small startup loader (about 1.7 KB). During Install or Resume, the Mac sends the resident functions as separate compile units, collecting garbage between them instead of compiling the full bridge at once. This initialization happens before control is enabled. Ordinary live snippets still use the running interpreter without a program download or restart. Sensor snapshots include available Python heap memory. Arbitrary user code can still exhaust the brain's finite memory.
 
 Memory allocation failures invalidate readiness and pending commands immediately and display an installation/recovery message. Software tests exercise both full-source and staged startup, plus split console error notifications. Actual memory headroom must be checked on the connected brain with its configured devices.
+
+### Mac link versus Bluetooth
+
+The controls show the browser-to-Mac WebSocket separately from Bluetooth. A Mac-link interruption disarms remote control even if Bluetooth and the brain program remain running. Recovery clears the interruption notice; verify the running bridge and enable control locally before movement. Keep one Mac controls tab open. Additional tabs report that the bridge is owned by another tab and cannot detach that tab's connection. Genuine connection loss still uses the existing watchdog and requires local re-arming.

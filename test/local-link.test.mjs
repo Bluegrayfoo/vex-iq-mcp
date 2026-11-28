@@ -1,0 +1,8 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+function fixture(){const context={};vm.runInNewContext(fs.readFileSync(new URL('../public/local-link.js',import.meta.url),'utf8'),context);const sockets=[],timers=[],events=[];class Socket{constructor(){this.readyState=0;this.sent=[];sockets.push(this);}send(text){this.sent.push(JSON.parse(text));}open(){this.readyState=1;this.onopen();}close(code=1006){this.readyState=3;this.onclose({code});}}
+ const link=context.IQLocalLink.create({url:()=>'/bridge',Socket,schedule:fn=>{timers.push(fn);return fn;},cancel:()=>{},onOpen:()=>events.push('open'),onClose:e=>events.push(e.code===1008?'other-tab':'reconnecting'),onMessage:async(m,reply)=>reply({id:m.id,ok:true})});return {link,sockets,timers,events};}
+test('local bridge reconnects once and ignores late close from the previous socket',()=>{const {link,sockets,timers,events}=fixture();link.start();link.start();assert.equal(sockets.length,1);sockets[0].open();sockets[0].close();assert.equal(events.at(-1),'reconnecting');timers.shift()();sockets[1].open();sockets[0].onclose({code:1006});assert.equal(events.at(-1),'open');assert.equal(timers.length,0);});
+test('local bridge distinguishes ownership conflict and ignores stale messages',()=>{const {link,sockets,timers,events}=fixture();link.start();sockets[0].open();sockets[0].close(1008);assert.equal(events.at(-1),'other-tab');timers.shift()();sockets[1].open();sockets[0].onmessage({data:'{"id":1}'});assert.equal(sockets[1].sent.length,0);sockets[1].onmessage({data:'{"id":2}'});assert.equal(sockets[1].sent[0].id,2);});
