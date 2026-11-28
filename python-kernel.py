@@ -25,6 +25,13 @@ _iq_worker = None
 _iq_turn = {'id': 0, 'status': 'idle', 'error_deg': 0, 'reason': ''}
 _iq_drive = []
 _iq_button = None
+_iq_stop_supported = hasattr(_iq_brain, 'program_stop')
+try:
+    _iq_exec_fn = exec
+    _iq_eval_fn = eval
+    _iq_exec_supported = True
+except NameError:
+    _iq_exec_supported = False
 for _iq_name in ('button_check', 'buttonCheck', 'button'):
     if hasattr(_iq_brain, _iq_name):
         _iq_button = getattr(_iq_brain, _iq_name)
@@ -115,7 +122,7 @@ def _iq_snapshot(number):
         except Exception as error:
             item['error'] = _iq_errors.get(port, str(error))
         sensors.append(item)
-    _iq_reply(number, configId=_iq_config_id, runtime='python', battery_pct=_iq_brain.battery.capacity(), battery_volts=_iq_brain.battery.voltage(), heading_deg=_iq_imu.heading(), sensors=sensors, inertial={'installed': _iq_imu.installed(), 'calibrated': _iq_calibrated, 'calibrating': _iq_calibrating or _iq_imu.is_calibrating(), 'rotation_deg': _iq_imu.rotation(), 'turn': _iq_turn}, python_job=_iq_job)
+    _iq_reply(number, configId=_iq_config_id, runtime='python', battery_pct=_iq_brain.battery.capacity(), battery_volts=_iq_brain.battery.voltage(), heading_deg=_iq_imu.heading(), sensors=sensors, inertial={'installed': _iq_imu.installed(), 'calibrated': _iq_calibrated, 'calibrating': _iq_calibrating or _iq_imu.is_calibrating(), 'rotation_deg': _iq_imu.rotation(), 'turn': _iq_turn}, python_job=_iq_job, python_capabilities={'exec': _iq_exec_supported, 'program_stop': _iq_stop_supported, 'check_button': _iq_button is not None})
 
 def _iq_calibrate():
     global _iq_calibrated, _iq_calibrating
@@ -128,6 +135,8 @@ def _iq_calibrate():
 
 def _iq_start_code(job_id, payload, number):
     global _iq_job, _iq_worker, _iq_had_code
+    if not _iq_exec_supported: raise ValueError('The installed VEX Python VM does not expose exec/eval; update its Python support.')
+    if not _iq_stop_supported: raise ValueError('The installed VEX Python VM does not expose brain.program_stop; update its Python support.')
     if _iq_job['status'] == 'running': raise ValueError('A snippet is already running')
     code = _iq_json.loads(_iq_b64.a2b_base64(payload).decode('utf-8'))
     _iq_job = {'id': job_id, 'status': 'running'}
