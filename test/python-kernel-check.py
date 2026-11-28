@@ -49,7 +49,23 @@ sys.modules['vex'] = vex; sys.modules['ujson'] = json
 sys.modules['ubinascii'] = types.SimpleNamespace(a2b_base64=base64.b64decode)
 source = pathlib.Path('python-kernel.py').read_text().replace('__IQ_CONFIG__', repr(['motor', 'pneumatic', 'motor'] + ['none'] * 9)).replace('__IQ_CONFIG_ID__', 'test-hash')
 env = {'__name__': 'kernel_test'}
-exec(compile(source, 'python-kernel.py', 'exec'), env)
+if len(sys.argv) > 1 and sys.argv[1] == 'staged':
+    package = json.load(sys.stdin)
+    lines = ['1 26 0 0 0']
+    for block in package['blocks']:
+        lines.extend(['1 27 0 0 0', '1 27 1 0 0 ' + base64.b64encode(block.encode()).decode(), '1 27 2 0 0'])
+    lines.append('1 28 0 0 0')
+    original_stdin = sys.stdin
+    sys.stdin = io.StringIO('\n'.join(lines) + '\n')
+    try:
+        with contextlib.redirect_stdout(io.StringIO()) as startup:
+            bootstrap = package['bootstrap'].rsplit('_iq_main()', 1)[0]
+            exec(compile(bootstrap, 'python-bootstrap.py', 'exec'), env)
+        assert '"ok": false' not in startup.getvalue(), startup.getvalue()
+    finally:
+        sys.stdin = original_stdin
+else:
+    exec(compile(source, 'python-kernel.py', 'exec'), env)
 output = io.StringIO()
 def command(number, payload): env['_iq_handle'](str(number) + ' ' + payload + '\n')
 def code(number, job, text, mode='exec'):
@@ -91,7 +107,7 @@ with contextlib.redirect_stdout(output):
     assert stopped[0] is True and env['_iq_armed'] is False
 records = [json.loads(line[line.index('\x1eIQMCP ') + 7:]) for line in output.getvalue().split('\n') if '\x1eIQMCP ' in line]
 snapshot = next(record for record in records if record['id'] == 8)
-assert snapshot['runtime'] == 'python' and snapshot['configId'] == 'test-hash'
+assert snapshot['runtime'] == 'python' and snapshot['configId'] == env['_iq_config_id']
 assert snapshot['inertial']['installed'] is True
 assert snapshot['python_job']['result'] == '42'
 print('Resident Python: direct exec/eval, persistent globals, VEX objects, code chunks, mapped controls, turn completion and watchdog stop passed.')

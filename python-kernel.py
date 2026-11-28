@@ -1,10 +1,11 @@
 # Resident VEX IQ MicroPython bridge. Installed once; snippets use stdin RPC.
 import vex as _iq_vex
-from vex import *
+from vex import Brain, Inertial, Ports, Thread, wait, MSEC, PERCENT, BRAKE, FORWARD, DEGREES, MM, CYLINDER1, CYLINDER2, SoundType
 import sys as _iq_sys
 import math as _iq_math
 import ujson as _iq_json
 import ubinascii as _iq_b64
+import gc as _iq_gc
 
 _iq_config = __IQ_CONFIG__
 _iq_config_id = '__IQ_CONFIG_ID__'
@@ -231,6 +232,7 @@ def _iq_spin(port, speed, duration=-1):
         _iq_motor_end[port] = _iq_now() + duration if duration > 0 else -1
 
 def _iq_snapshot(number):
+    _iq_gc.collect()
     sensors = []
     for port in range(1, len(_iq_config) + 1):
         kind = _iq_config[port - 1]
@@ -250,7 +252,7 @@ def _iq_snapshot(number):
         except Exception as error:
             item['error'] = _iq_errors.get(port, str(error))
         sensors.append(item)
-    _iq_reply(number, configId=_iq_config_id, runtime='python', battery_pct=_iq_brain.battery.capacity(), battery_volts=_iq_brain.battery.voltage(), heading_deg=_iq_imu.heading(), sensors=sensors, inertial={'installed': _iq_imu.installed(), 'calibrated': _iq_calibrated, 'calibrating': _iq_calibrating or _iq_imu.is_calibrating(), 'rotation_deg': _iq_imu.rotation(), 'turn': _iq_turn}, python_job=_iq_job, motion=_iq_motion, odometry=_iq_pose, collision_guard=_iq_guard, drivetrain_geometry=_iq_geometry, motion_protocol=1, python_capabilities={'exec': _iq_exec_supported, 'program_stop': _iq_stop_supported, 'check_button': _iq_button is not None})
+    _iq_reply(number, memory_free_bytes=_iq_gc.mem_free() if hasattr(_iq_gc, 'mem_free') else None, configId=_iq_config_id, runtime='python', battery_pct=_iq_brain.battery.capacity(), battery_volts=_iq_brain.battery.voltage(), heading_deg=_iq_imu.heading(), sensors=sensors, inertial={'installed': _iq_imu.installed(), 'calibrated': _iq_calibrated, 'calibrating': _iq_calibrating or _iq_imu.is_calibrating(), 'rotation_deg': _iq_imu.rotation(), 'turn': _iq_turn}, python_job=_iq_job, motion=_iq_motion, odometry=_iq_pose, collision_guard=_iq_guard, drivetrain_geometry=_iq_geometry, motion_protocol=1, python_capabilities={'exec': _iq_exec_supported, 'program_stop': _iq_stop_supported, 'check_button': _iq_button is not None})
 
 def _iq_calibrate():
     global _iq_calibrated, _iq_calibrating
@@ -267,6 +269,7 @@ def _iq_start_code(job_id, payload, number):
     if not _iq_stop_supported: raise ValueError('The installed VEX Python VM does not expose brain.program_stop; update its Python support.')
     if _iq_motion['status'] == 'running': raise ValueError('Encoder movement is running')
     if _iq_job['status'] == 'running': raise ValueError('A snippet is already running')
+    _iq_gc.collect()
     code = _iq_json.loads(_iq_b64.a2b_base64(payload).decode('utf-8'))
     _iq_job = {'id': job_id, 'status': 'running'}
     _iq_had_code = True

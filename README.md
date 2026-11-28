@@ -216,3 +216,11 @@ Odometry coordinates are x forward, y right, clockwise heading in degrees. Pose 
 Configure collision guard with explicitly selected forward-facing distance or sonar ports and a measured clearance. It runs on the brain in the 20ms control loop and stops/disarms on a near or invalid sensor reading, including during turns. It does not infer sensor orientation or detect cliffs. `navigate_step` requires an enabled guard and forward travel. The guard remains active until disabled or the Python program restarts; check it after Resume. Core emergency stop and watchdog continue to work. The new motion tools require Python and report an update-required error on older firmware.
 
 Software verification covers MCP pairing, typed image responses, private admin-route isolation, and the actual Python encoder loop under mocked VEX hardware (straight, reverse, arc, reversal, odometry, collision stop). Physical iPhone/Safari media behavior and robot geometry still require testing on the actual devices.
+
+### Python startup MemoryError
+
+If the brain prints `MemoryError: memory allocation failed` and echoes numeric bridge commands without acknowledging them, refresh the Mac controls, reconnect Bluetooth, and choose **Install Python bridge once**. Resume alone cannot replace the old startup program.
+
+The installed program now contains a small startup loader (about 1.7 KB). During Install or Resume, the Mac sends the resident functions as separate compile units, collecting garbage between them instead of compiling the full bridge at once. This initialization happens before control is enabled. Ordinary live snippets still use the running interpreter without a program download or restart. Sensor snapshots include available Python heap memory. Arbitrary user code can still exhaust the brain's finite memory.
+
+Memory allocation failures invalidate readiness and pending commands immediately and display an installation/recovery message. Software tests exercise both full-source and staged startup, plus split console error notifications. Actual memory headroom must be checked on the connected brain with its configured devices.
