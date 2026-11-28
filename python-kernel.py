@@ -151,13 +151,20 @@ def _iq_start_code(job_id, payload, number):
             _iq_job['status'] = 'completed'
             _iq_event()
         except BaseException as error:
-            _iq_job.update({'status': 'failed', 'error': str(error)[:512]})
+            _iq_job.update({'status': 'failed', 'error': (str(error) or 'Python VM execution failed, possibly due to insufficient memory')[:512]})
             _iq_halt()
             _iq_event()
             wait(50, MSEC)
             _iq_end_program()
     _iq_reply(number)
-    _iq_worker = Thread(run)
+    try:
+        _iq_worker = Thread(run)
+    except BaseException as error:
+        _iq_job.update({'status': 'failed', 'error': str(error) or 'Could not start the Python thread'})
+        _iq_halt()
+        _iq_event()
+        wait(50, MSEC)
+        _iq_end_program()
 
 def _iq_start_turn(number, mode, angle, maximum, fields):
     global _iq_turn, _iq_drive
