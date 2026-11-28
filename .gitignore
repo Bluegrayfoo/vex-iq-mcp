@@ -5,6 +5,7 @@ firmware.cpp
 tools/
 .tunnel-url
 robot-config.json
+drivetrain-config.json
 .DS_Store
 *.log
 .tunnel-config.json

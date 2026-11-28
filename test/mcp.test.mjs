@@ -20,20 +20,22 @@ test('MCP HTTP transport discovers tools, reads sensors and enforces emergency s
   assert.equal((await fetch(base,{headers:{Origin:'https://untrusted.example'}})).status,403);
   assert.equal((await fetch('http://localhost:5191/api/status')).status,404);
   assert.equal((await fetch('http://localhost:5191/mcp/wrong')).status,404);
-  const config=['motor','pneumatic',...Array(10).fill('none')];
+  const config=['motor','pneumatic','motor',...Array(9).fill('none')];
   assert.equal((await local('config',{config})).status,200);
-  const info=(await local('status')).body;let armed=false;
+  assert.equal((await local('drivetrain',{left:[{port:1,reversed:false}],right:[{port:3,reversed:true}]})).status,200);const info=(await local('status')).body;let armed=false,turnId=0;
   ws=new WebSocket('ws://localhost:5190/bridge',{origin:base});
-  ws.on('message',data=>{const msg=JSON.parse(data);if(msg.type==='tick'){ws.send(JSON.stringify({type:'state',ready:true}));return;}if(msg.type!=='command')return;const op=Number(msg.command.split(' ')[0]);if(op===1)armed=true;if(op===2)armed=false;const result={id:msg.id,ok:op<4||armed,armed};if(op===3)Object.assign(result,{configId:info.configId,battery_pct:85,heading_deg:12,sensors:[{port:1,type:'motor',installed:true,position_deg:0}]});ws.send(JSON.stringify({type:'result',id:msg.id,result}));});
+  ws.on('message',data=>{const msg=JSON.parse(data);if(msg.type==='tick'){ws.send(JSON.stringify({type:'state',ready:true}));return;}if(msg.type!=='command')return;const op=Number(msg.command.split(' ')[0]);if(op===1)armed=true;if(op===2||op===11)armed=false;if(op===10)turnId=msg.id;const result={id:msg.id,ok:op===11||op<4||armed,armed};if(op===3)Object.assign(result,{configId:info.configId,battery_pct:85,heading_deg:12,inertial:{installed:true,calibrating:false,calibrated:true,rotation_deg:12,turn:{id:turnId,status:'completed',error_deg:0}},sensors:[{port:1,type:'motor',installed:true,position_deg:0}]});ws.send(JSON.stringify({type:'result',id:msg.id,result}));});
   await new Promise((resolve,reject)=>{ws.once('open',resolve);ws.once('error',reject);});
   assert.equal((await local('verify',{})).status,200);
   client=new Client({name:'test',version:'1.0.0'});
   await client.connect(new StreamableHTTPClientTransport(new URL('http://localhost:5191'+info.mcpPath)));
-  const list=await client.listTools();assert.equal(list.tools.length,12);assert.ok(!list.tools.some(t=>/arm|download|execute/i.test(t.name)));
+  const list=await client.listTools();assert.equal(list.tools.length,19);assert.ok(!list.tools.some(t=>/arm|download|execute/i.test(t.name)));
   let r=await client.callTool({name:'read_sensors',arguments:{}});assert.equal(JSON.parse(r.content[0].text).battery_pct,85);
   r=await client.callTool({name:'run_motor',arguments:{port:1,speed:20,duration_ms:500}});assert.equal(r.isError,true);
   assert.equal((await local('arm',{})).status,200);
   r=await client.callTool({name:'run_motor',arguments:{port:1,speed:20,duration_ms:500}});assert.equal(JSON.parse(r.content[0].text).accepted,true);
+  r=await client.callTool({name:'turn_by',arguments:{degrees:90}});assert.equal(JSON.parse(r.content[0].text).status,'running');
+  for(let i=0;i<30;i++){r=await client.callTool({name:'sequence_status',arguments:{}});if(JSON.parse(r.content[0].text).status==='completed')break;await new Promise(resolve=>setTimeout(resolve,10));}assert.equal(JSON.parse(r.content[0].text).status,'completed');
   r=await client.callTool({name:'run_sequence',arguments:{steps:[{action:'screen',text:'first'},{action:'wait',duration_ms:10},{action:'motor',port:1,speed:100,duration_ms:10},{action:'screen',text:'last'}]}});assert.equal(JSON.parse(r.content[0].text).status,'running');
   for(let i=0;i<30;i++){r=await client.callTool({name:'sequence_status',arguments:{}});if(JSON.parse(r.content[0].text).status==='completed')break;await new Promise(resolve=>setTimeout(resolve,10));}
   assert.equal(JSON.parse(r.content[0].text).status,'completed');

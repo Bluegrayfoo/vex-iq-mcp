@@ -62,11 +62,11 @@ Heartbeats are forwarded on incoming WebSocket tick messages rather than a brows
 
 ## Tools and readings
 
-`robot_status`, `read_sensors`, `stop_all`, `run_motor`, `run_motors`, `run_sequence`, `sequence_status`, `cancel_sequence`, `set_cylinder`, `run_pump`, `brain_screen`, `brain_sound`.
+`robot_status`, `read_sensors`, `stop_all`, `run_motor`, `run_motors`, `run_sequence`, `sequence_status`, `cancel_sequence`, `set_cylinder`, `run_pump`, `brain_screen`, `brain_sound`, `calibrate_inertial`, `turn_by`, `turn_to_heading`, `run_vex_code`, `native_code_status`, `read_robot_console`, `return_to_bridge`.
 
-Supported port types: motor, pneumatic, distance, optical, bumper, touch LED, ultrasonic sonar, legacy color, and gyro. Brain battery percentage/voltage and built-in inertial heading are included in fresh sensor reads. External gyro/inertial heading calibration is not exposed by this version. Disconnected devices are marked `installed: false`; ignore their numeric values. `pump_requested` reports the commanded pump state, not a pressure reading. AI vision and camera streams are not implemented. Motion acknowledgement means the command was accepted, not that motion completed.
+Supported port types: motor, pneumatic, distance, optical, bumper, touch LED, ultrasonic sonar, legacy color, and gyro. Brain battery percentage/voltage and built-in inertial heading are included in fresh sensor reads. The built-in inertial supports calibration and closed-loop turns. External gyro calibration is not exposed by this version. Disconnected devices are marked `installed: false`; ignore their numeric values. `pump_requested` reports the commanded pump state, not a pressure reading. AI vision and camera streams are not implemented. Motion acknowledgement means the command was accepted, not that motion completed.
 
-The port map is stored in `robot-config.json`. Firmware embeds its configuration hash; the site refuses to arm until the running program matches. No tool exposes arbitrary code execution, program downloads, remote arming. Only one browser can own the BLE bridge.
+The port map is stored in `robot-config.json`. Firmware embeds its configuration hash; the site refuses to arm until the running program matches. Native live-code intentionally compiles and runs full VEX IQ C++ on the brain; it does not expose host shell execution or remote arming. Only one browser can own the BLE bridge.
 
 ## Development and verification
 
@@ -81,7 +81,7 @@ Bluetooth protocol and local compiler discovery were adapted from the existing l
 
 ## Start motors together
 
-Use `run_motors` with `motors: [{port: 1, speed: 20}, {port: 12, speed: -20}]` and `duration_ms: 1000`. All motors are validated before the firmware starts any of them, in the same command handler, with one shared stop deadline. Starts occur close together; this does not provide hardware-synchronized starts or closed-loop drivetrain control. The manual control panel also has an optional second motor and speed. Reinstall the bridge after this protocol 3 update; a configuration hash prevents old firmware being armed with the new server.
+Use `run_motors` with `motors: [{port: 1, speed: 20}, {port: 12, speed: -20}]` and `duration_ms: 1000`. All motors are validated before the firmware starts any of them, in the same command handler, with one shared stop deadline. Starts occur close together; this does not provide hardware-synchronized starts or closed-loop drivetrain control. The manual control panel also has an optional second motor and speed. Reinstall the bridge after this protocol 5 update; a configuration hash prevents old firmware being armed with the new server.
 
 Example chat request: “Use run_motors to run ports 1 and 12 together at 20 percent for 1000 milliseconds.” Negative speed reverses direction; mirrored drivetrain motors may need opposite signs.
 
@@ -125,4 +125,43 @@ A temporary Quick Tunnel cannot provide this. Configure an account-backed hostna
 {"provider":"cloudflare","url":"https://robot.example.com","tunnel":"your-tunnel-name","config_file":"/absolute/path/to/cloudflared-config.yml"}
 ```
 
-A fixed address does not guarantee continuous availability. The local server, tunnel, browser/Bluetooth connection, and brain must be online and the computer awake. The watchdog still stops the robot if any part fails. Changing the MCP tool list requires refreshing its metadata in ChatGPT; protocol 3 requires reinstalling the brain program.
+A fixed address does not guarantee continuous availability. The local server, tunnel, browser/Bluetooth connection, and brain must be online and the computer awake. The watchdog still stops the robot if any part fails. Changing the MCP tool list requires refreshing its metadata in ChatGPT; protocol 5 requires reinstalling the brain program.
+
+## Built-in inertial turns
+
+1. Install the updated bridge program once (protocol 5).
+2. Under **Turn with the brain**, assign each motor to the left side, right side, or neither. Mark a motor Reversed if it needs negative power to drive the robot forward. Save the drivetrain while disarmed. Multiple motors per side are supported; no ports are guessed. Settings stay in ignored `drivetrain-config.json`.
+3. Click **Calibrate inertial** and keep the brain/robot stationary until it reports ready. This stops/disarms actuators and cancels pending sequences. Calibration is required after restarting the bridge program.
+4. Enable control locally, then use the turn controls or MCP tools. Positive relative angles turn right; negative angles turn left. Absolute headings follow the shortest path and are relative to the sensor's calibration, not magnetic north.
+
+`turn_by` accepts `degrees`; `turn_to_heading` accepts `heading_deg` in [0,360). Both support `max_speed` (default 35%), `tolerance_deg` (default 1°) and `timeout_ms` (default 10000). They return sequence jobs; monitor with `sequence_status`. A turn step in `run_sequence` uses `{action:"turn", mode:"by"|"heading", degrees:90, ...options}` and waits for sensor-confirmed controller completion before continuing.
+
+The same C++ controller tested in native simulation runs on the brain every 20 ms. It slows near its target and requires 150 ms within tolerance before completing. Sensor/device faults, no angular progress for 1.5 seconds, timeout, the check button, emergency stop or connection loss stop the turn. Wrong direction configuration can cause initial movement before fault detection; test drivetrain signs at low speed in a clear area. This is feedback control, not a guarantee of mechanical accuracy on every build.
+
+## Native VEX IQ live-code
+
+Use **Live code** in the app or MCP `run_vex_code` with complete C++ source containing `int main()`. The program is compiled with the installed native IQ2 SDK: its supported device/API calls are not restricted to a small MCP command allowlist. Constructors, sensors, motors, pneumatics, timers, screen, sound, events and threads use their normal VEX SDK semantics. Hardware attachment and the installed SDK/VEXos version still determine what is supported. This is actual ARM code running on the brain, not JavaScript emulation.
+
+```cpp
+#include "vex.h"
+using namespace vex;
+brain Brain;
+int main() {
+  motor arm(PORT6);
+  arm.spinFor(forward, 90, degrees);
+  inertial imu;
+  printf("heading: %.1f\n", imu.heading());
+  Brain.Screen.print("Done");
+  return 0;
+}
+```
+
+The tool compiles locally, automatically downloads/runs the resulting binary over Bluetooth in a selectable **scratch slot** (default 7), and monitors the job. The original resident bridge slot (default 8) must differ. The selected scratch slot is overwritten; no separate project or manual file transfer is required. Compilation/transfer is an edit cycle, not instruction-by-instruction interactive C++ evaluation.
+
+The resident control dispatcher runs alongside your program so mapped-device sensor reads and manual/MCP control remain available. Your program and the dispatcher can command the same devices; coordinate their ownership in your code. **stdin is reserved for control heartbeats**. Use `printf` for console output and `read_robot_console`/the app console to read it. Native code can instantiate any device the installed IQ2 SDK supports, including devices not in the port map; structured MCP sensor reads still use the mapped ports.
+
+Enable control locally before starting live code. The edit cycle first stops/disarms prior activity, then resumes the same authorization after a successful transfer and verification. Emergency stop, cancellation, compilation failure or lost connection prevents a later transfer from silently starting. The wrapper checks the brain's stop state and requests VEXos program exit if the user program is still running after a stop. When user `main()` returns, actuator cleanup runs and control disarms while the embedded dispatcher remains. Arbitrary native code can also crash or alter its runtime; use the brain's physical stop if software control is unavailable.
+
+`native_code_status` exposes compiler diagnostics, transfer/execution state and return code. `return_to_bridge` runs the resident bridge slot again, verifies it, and leaves control disarmed. This also recovers from a native program that exited the whole runtime.
+
+Native compilation currently requires macOS `sandbox-exec`. The compiler is denied home-directory file contents except its SDK/toolchain and temporary build directory, cannot use the network, and receives a reduced environment. This prevents C++ preprocessor includes from reading normal home-directory credentials. Source/compiled scratch programs, account tokens and runtime configuration are not uploaded to GitHub.
