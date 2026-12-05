@@ -203,6 +203,8 @@ def _iq_motion_tick():
 def _iq_halt():
     global _iq_armed
     _iq_armed = False
+    _iq_env['_rho_tone_cancel'] = True
+    if hasattr(_iq_brain, 'sound_off'): _iq_brain.sound_off()
     if _iq_motion['status'] == 'running': _iq_motion.update({'status': 'cancelled', 'reason': 'stopped'})
     if _iq_turn['status'] == 'running':
         _iq_turn.update({'status': 'cancelled', 'reason': 'stopped'})
@@ -252,7 +254,7 @@ def _iq_snapshot(number):
         except Exception as error:
             item['error'] = _iq_errors.get(port, str(error))
         sensors.append(item)
-    _iq_reply(number, memory_free_bytes=_iq_gc.mem_free() if hasattr(_iq_gc, 'mem_free') else None, configId=_iq_config_id, runtime='python', battery_pct=_iq_brain.battery.capacity(), battery_volts=_iq_brain.battery.voltage(), heading_deg=_iq_imu.heading(), sensors=sensors, inertial={'installed': _iq_imu.installed(), 'calibrated': _iq_calibrated, 'calibrating': _iq_calibrating or _iq_imu.is_calibrating(), 'rotation_deg': _iq_imu.rotation(), 'turn': _iq_turn}, python_job=_iq_job, motion=_iq_motion, odometry=_iq_pose, collision_guard=_iq_guard, drivetrain_geometry=_iq_geometry, motion_protocol=1, python_capabilities={'exec': _iq_exec_supported, 'program_stop': _iq_stop_supported, 'check_button': _iq_button is not None})
+    _iq_reply(number, memory_free_bytes=_iq_gc.mem_free() if hasattr(_iq_gc, 'mem_free') else None, configId=_iq_config_id, runtime='python', battery_pct=_iq_brain.battery.capacity(), battery_volts=_iq_brain.battery.voltage(), heading_deg=_iq_imu.heading(), sensors=sensors, inertial={'installed': _iq_imu.installed(), 'calibrated': _iq_calibrated, 'calibrating': _iq_calibrating or _iq_imu.is_calibrating(), 'rotation_deg': _iq_imu.rotation(), 'turn': _iq_turn}, python_job=_iq_job, brain_tones={'supported': hasattr(_iq_brain, 'play_note') and hasattr(_iq_brain, 'sound_off')}, motion=_iq_motion, odometry=_iq_pose, collision_guard=_iq_guard, drivetrain_geometry=_iq_geometry, motion_protocol=1, python_capabilities={'exec': _iq_exec_supported, 'program_stop': _iq_stop_supported, 'check_button': _iq_button is not None})
 
 def _iq_calibrate():
     global _iq_calibrated, _iq_calibrating
@@ -386,6 +388,11 @@ def _iq_handle(line):
         if _iq_had_code:
             wait(50, MSEC)
             _iq_end_program()
+        return
+    if op == 13:
+        _iq_env['_rho_tone_cancel'] = True
+        _iq_brain.sound_off()
+        _iq_reply(number)
         return
     if op == 25:
         _iq_motion_command(_iq_json.loads(_iq_b64.a2b_base64(rest).decode('utf-8')), number)

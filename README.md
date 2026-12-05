@@ -249,12 +249,16 @@ Camera capture keeps a small rendered video source for Safari rather than hiding
 
 The ngrok launcher supervises its SDK worker and retries after exits. While running, it checks the public `/iphonex` endpoint every 15 seconds. Two failed public checks with a healthy local server restart the worker at the same saved domain. A local server outage alone does not restart the tunnel. `npm run tunnel` remains the start command; stopping that command intentionally stops its worker. This recovers a stuck SDK session without restarting the robot server or changing the MCP URL.
 
-### Tone sequences
+### Tone sequences on the brain
 
-`play_tone_sequence` plays an ordered sequence through the paired iPhone speaker after **Enable speaker** has been tapped. Pass `tones`, an array of `{frequency_hz, duration_ms, gap_ms?, volume?}`. A frequency of 0 is a rest; `gap_ms` adds silence after a note. Global `waveform` is `sine`, `triangle`, `square`, or `sawtooth`; `volume` defaults to 0.5 and `repeat` to 1. Notes are scheduled on the Web Audio clock with a brief look-ahead and a gain envelope to avoid clicks. A sequence may contain up to 512 entries, repeat up to 100 times, and last at most one hour.
+`play_tone_sequence` defaults to the VEX IQ brain speaker. It uses the already-running resident Python interpreter; no compile, download or restart occurs for a tune. Resume the updated Python bridge once to load sound cancellation, then enable control locally. C++ bridge users need to switch to the resident Python bridge for this tool.
 
-The tool returns acceptance, a sequence ID and the planned `duration_ms`, rather than waiting for completion. `audio_status.tone_sequence` reports active sequences. `stop_audio` immediately cancels scheduled and future notes. `run_sequence` accepts `play_tone_sequence` steps; add a `wait` step for the planned duration when later robot actions should wait for the tune. Example:
+Pass `tones`, an array with `note` (`C`, `D`, `E`, `F`, `G`, `A`, `B`, or `rest`), `octave` (3 or 4, default 4), `duration_ms`, and optional `gap_ms`. `repeat` defaults to 1. Frequencies matching the supported natural notes are also accepted using `frequency_hz` instead of `note`. The brain API does not expose waveform or volume adjustment through Python; omit those options for brain output. Long notes are retriggered in segments of at most 500 ms, respecting the VEX note API. Up to 64 entries and 100 repeats fit the compact brain representation; total duration is at most one hour.
 
 ```json
-{"tones":[{"frequency_hz":523.25,"duration_ms":180,"gap_ms":30},{"frequency_hz":659.25,"duration_ms":180,"gap_ms":30},{"frequency_hz":783.99,"duration_ms":350}],"waveform":"triangle","volume":0.5}
+{"tones":[{"note":"C","octave":4,"duration_ms":180,"gap_ms":30},{"note":"E","octave":4,"duration_ms":180,"gap_ms":30},{"note":"G","octave":4,"duration_ms":350}]}
 ```
+
+The tool returns acceptance and planned duration; `python_status` reports brain playback completion. `stop_audio` with `target: "brain"` cancels the melody without disarming or stopping motors. Its default target is `all`, which also stops iPhone audio. Emergency stop cancels everything as before. Brain tone steps inside `run_sequence` wait for completion before advancing.
+
+Use `target: "phone"` for the optional iPhone synthesizer. That output supports arbitrary `frequency_hz` (0 is a rest), `waveform`, global/per-note `volume`, 512 entries, and repeat. Phone playback requires **Enable speaker** and returns acceptance immediately; add a wait step when coordinating it with movement. Source for the brain's supported notes and duration: https://api.vex.com/iq2/home/python/Sound.html.

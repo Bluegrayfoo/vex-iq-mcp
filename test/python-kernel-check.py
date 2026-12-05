@@ -171,3 +171,13 @@ assert len(logo_lines)>300
 assert min(line[0] for line in logo_lines)>=32 and max(line[2] for line in logo_lines)<=127
 assert min(line[1] for line in logo_lines)>=6 and max(line[3] for line in logo_lines)<=101
 print('Centered OpenAI brain logo drawing passed.')
+
+# Sound cancellation does not disarm or interrupt motor control.
+with contextlib.redirect_stdout(io.StringIO()):
+    env['_iq_brain'].sound_off=lambda:None
+    env['_iq_env']['_rho_tone_cancel']=False
+    command(90, '1 0 0 0')
+    command(91, '13 0 0 0')
+    assert env['_iq_env']['_rho_tone_cancel'] is True
+    assert env['_iq_armed'] is True
+print('Brain sound cancellation preserves arming.')

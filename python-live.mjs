@@ -30,10 +30,10 @@ export class PythonLive {
   }catch(error){this.bridge.ready=false;this.bridge.armed=false;throw Error('Python startup failed: '+error.message);}finally{this.loading=false;}
  }
  async stop(){this.cancel('Emergency stop requested');this.bridge.armed=false;this.bridge.ready=false;return this.bridge.request({action:'stop'},{allowUnready:true,priority:true,timeoutMs:15000});}
- start(code,{mode='exec'}={}){
+ start(code,{mode='exec',sequenceId}={}){
   if(typeof code!=='string'||!code.trim()||code.length>64000)throw Error('Supply a nonempty Python snippet up to 64000 characters; the brain VM also has a memory limit.');if(!['exec','eval'].includes(mode))throw Error('Mode must be exec or eval.');
   if(!this.bridge.features?.includes('resident-python-v1'))throw Error('Refresh the IQ Control browser tab to enable resident Python support.');if(this.bridge.runtime!=='python'||!this.bridge.ready)throw Error('Install or resume the resident Python bridge once in the app first. Snippets never install/restart it automatically.');
-  if(!this.bridge.armed)throw Error('Enable robot control locally before running Python code.');if(this.bridge.sequence?.status==='running'||this.bridge.pending.size||['sending','running'].includes(this.job?.status))throw Error('Wait for the current job, or stop it first.');
+  if(!this.bridge.armed)throw Error('Enable robot control locally before running Python code.');if((this.bridge.sequence?.status==='running'&&sequenceId!==this.bridge.sequence.id)||this.bridge.pending.size||['sending','running'].includes(this.job?.status))throw Error('Wait for the current job, or stop it first.');
   const job={id:randomUUID(),status:'sending',mode,started_at:new Date().toISOString(),transfer:'stdin only; no program download or restart'},controller=new AbortController();this.hadCode=true;this.job=job;this.abort=controller;
   this.task=(async()=>{try{const request=async command=>{const reply=await this.bridge.request(command);if(!reply?.ok)throw Error(reply?.error||'Python bridge rejected the source packet.');return reply;};const payload=Buffer.from(JSON.stringify({code,mode}),'utf8').toString('base64');
    if(payload.length<=640){await request(`24 0 0 0 ${job.id} ${payload}`);}else{await request('20 0 0 0');for(let i=0;i<payload.length;i+=640){controller.signal.throwIfAborted();await request(`21 0 0 0 ${payload.slice(i,i+640)}`);}controller.signal.throwIfAborted();await request(`22 0 0 0 ${job.id}`);}
