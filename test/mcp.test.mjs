@@ -32,7 +32,7 @@ test('MCP HTTP transport discovers tools, reads sensors and enforces emergency s
   client=new Client({name:'test',version:'1.0.0'});
   await client.connect(new StreamableHTTPClientTransport(new URL('http://localhost:5191'+info.mcpPath)));
   const list=await client.listTools();assert.ok(list.tools.length>=50);assert.ok(!list.tools.some(t=>/arm|download|execute/i.test(t.name)));
-  for(const name of ['get_camera_frame','speak','set_expression','drive_distance','get_odometry','set_collision_guard','phone_status'])assert.ok(list.tools.some(t=>t.name===name),name);
+  for(const name of ['get_camera_frame','speak','play_tone_sequence','set_expression','drive_distance','get_odometry','set_collision_guard','phone_status'])assert.ok(list.tools.some(t=>t.name===name),name);
   assert.equal((await fetch('http://localhost:5191/iphonex')).status,200);
   assert.equal((await fetch('http://localhost:5191/phone/../app.js')).status,404);
   const pairing=(await local('phone/pair',{})).body;
@@ -44,6 +44,7 @@ test('MCP HTTP transport discovers tools, reads sensors and enforces emergency s
   try {
    const image=await client.callTool({name:'get_camera_frame',arguments:{}});assert.equal(image.content[0].type,'image');assert.equal(image.content[0].mimeType,'image/jpeg');
    const expression=await client.callTool({name:'set_expression',arguments:{expression:'love'}});assert.equal(JSON.parse(expression.content[0].text).expression,'love');
+   const tones=await client.callTool({name:'play_tone_sequence',arguments:{tones:[{frequency_hz:523.25,duration_ms:120},{frequency_hz:0,duration_ms:60},{frequency_hz:659.25,duration_ms:120}],waveform:'triangle'}});assert.ok(!tones.isError);
    const invalid=await client.callTool({name:'look_at',arguments:{x:200,y:0}});assert.equal(invalid.isError,true);
   }finally{phone.close();}
   let r=await client.callTool({name:'read_sensors',arguments:{}});assert.equal(JSON.parse(r.content[0].text).battery_pct,85);

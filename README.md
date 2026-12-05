@@ -248,3 +248,13 @@ Camera capture keeps a small rendered video source for Safari rather than hiding
 `speak` selects an available non-default English voice explicitly, preferring higher-quality named iOS voices when exposed by Safari. Defaults are rate 1.07 and pitch 1.12. The phone controls include **ρ’s voice** and **Try voice**; that preference persists on the phone. An explicit MCP `voice`, `rate`, or `pitch` overrides these defaults. Available voices depend on the phone's installed voices; `audio_status` reports the list and selected name. The bridge waits briefly for Safari's voice list to load before selecting, rather than silently leaving the utterance on the system default.
 
 The ngrok launcher supervises its SDK worker and retries after exits. While running, it checks the public `/iphonex` endpoint every 15 seconds. Two failed public checks with a healthy local server restart the worker at the same saved domain. A local server outage alone does not restart the tunnel. `npm run tunnel` remains the start command; stopping that command intentionally stops its worker. This recovers a stuck SDK session without restarting the robot server or changing the MCP URL.
+
+### Tone sequences
+
+`play_tone_sequence` plays an ordered sequence through the paired iPhone speaker after **Enable speaker** has been tapped. Pass `tones`, an array of `{frequency_hz, duration_ms, gap_ms?, volume?}`. A frequency of 0 is a rest; `gap_ms` adds silence after a note. Global `waveform` is `sine`, `triangle`, `square`, or `sawtooth`; `volume` defaults to 0.5 and `repeat` to 1. Notes are scheduled on the Web Audio clock with a brief look-ahead and a gain envelope to avoid clicks. A sequence may contain up to 512 entries, repeat up to 100 times, and last at most one hour.
+
+The tool returns acceptance, a sequence ID and the planned `duration_ms`, rather than waiting for completion. `audio_status.tone_sequence` reports active sequences. `stop_audio` immediately cancels scheduled and future notes. `run_sequence` accepts `play_tone_sequence` steps; add a `wait` step for the planned duration when later robot actions should wait for the tune. Example:
+
+```json
+{"tones":[{"frequency_hz":523.25,"duration_ms":180,"gap_ms":30},{"frequency_hz":659.25,"duration_ms":180,"gap_ms":30},{"frequency_hz":783.99,"duration_ms":350}],"waveform":"triangle","volume":0.5}
+```
