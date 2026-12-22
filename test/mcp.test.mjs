@@ -1,5 +1,6 @@
 import {test} from 'node:test';
 import {once} from 'node:events';
+import {writeMidi} from 'midi-file';
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {mkdtemp,rm} from 'node:fs/promises';
@@ -32,19 +33,25 @@ test('MCP HTTP transport discovers tools, reads sensors and enforces emergency s
   client=new Client({name:'test',version:'1.0.0'});
   await client.connect(new StreamableHTTPClientTransport(new URL('http://localhost:5191'+info.mcpPath)));
   const list=await client.listTools();assert.ok(list.tools.length>=50);assert.ok(!list.tools.some(t=>/arm|download|execute/i.test(t.name)));
-  for(const name of ['get_camera_frame','speak','play_tone_sequence','set_expression','drive_distance','get_odometry','set_collision_guard','phone_status'])assert.ok(list.tools.some(t=>t.name===name),name);
+  for(const name of ['get_camera_frame','speak','play_tone_sequence','play_note','play_midi_file','display_text','set_expression','drive_distance','get_odometry','set_collision_guard','phone_status'])assert.ok(list.tools.some(t=>t.name===name),name);
   assert.equal((await fetch('http://localhost:5191/iphonex')).status,200);
   assert.equal((await fetch('http://localhost:5191/phone/../app.js')).status,404);
+  const midiData=Buffer.from(writeMidi({header:{format:0,numTracks:1,ticksPerBeat:480},tracks:[[{deltaTime:0,type:'noteOn',channel:0,noteNumber:60,velocity:100},{deltaTime:480,type:'noteOff',channel:0,noteNumber:60,velocity:0},{deltaTime:0,type:'endOfTrack'}]]})).toString('base64');
+  const uploaded=await local('midi',{filename:'phone-test.mid',midi_base64:midiData});assert.equal(uploaded.status,200);assert.match(uploaded.body.file_id,/^[a-f0-9]{24}$/);
+  assert.equal((await fetch('http://localhost:5191/api/midi')).status,404);
   const pairing=(await local('phone/pair',{})).body;
   assert.match(pairing.code,/^\d{6}$/);
   const paired=await fetch('http://localhost:5191/phone/pair',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:pairing.code})}).then(r=>r.json());
   const phone=new WebSocket('ws://localhost:5191/phone/connect?token='+paired.token);
   await new Promise((r,j)=>{phone.once('open',r);phone.once('error',j);});
-  phone.on('message',d=>{const m=JSON.parse(d);if(!m.id)return;phone.send(JSON.stringify({id:m.id,result:m.action==='get_camera_frame'?{data:'/9j/test',mimeType:'image/jpeg',captured_at:Date.now(),width:640,height:480}:{expression:m.args.expression||'neutral'}}));});
+  const phoneActions=[];phone.on('message',d=>{const m=JSON.parse(d);if(!m.id)return;phoneActions.push(m);phone.send(JSON.stringify({id:m.id,result:m.action==='get_camera_frame'?{data:'/9j/test',mimeType:'image/jpeg',captured_at:Date.now(),width:640,height:480}:{expression:m.args.expression||'neutral'}}));});
   try {
    const image=await client.callTool({name:'get_camera_frame',arguments:{}});assert.equal(image.content[0].type,'image');assert.equal(image.content[0].mimeType,'image/jpeg');
    const expression=await client.callTool({name:'set_expression',arguments:{expression:'love'}});assert.equal(JSON.parse(expression.content[0].text).expression,'love');
    const tones=await client.callTool({name:'play_tone_sequence',arguments:{target:'phone',tones:[{frequency_hz:523.25,duration_ms:120},{frequency_hz:0,duration_ms:60},{frequency_hz:659.25,duration_ms:120}],waveform:'triangle'}});assert.ok(!tones.isError);
+   const midi=await client.callTool({name:'play_midi_file',arguments:{file_id:uploaded.body.file_id}});assert.ok(!midi.isError);assert.equal(JSON.parse(midi.content[0].text).note_count,1);assert.ok(phoneActions.some(m=>m.action==='play_midi_events'));
+   const note=await client.callTool({name:'play_note',arguments:{note:'F#4'}});assert.ok(!note.isError);
+   const text=await client.callTool({name:'display_text',arguments:{text:'Hello ρ',duration_ms:1000}});assert.ok(!text.isError);assert.ok(phoneActions.some(m=>m.action==='display_text'&&m.args.text==='Hello ρ'));
    const invalid=await client.callTool({name:'look_at',arguments:{x:200,y:0}});assert.equal(invalid.isError,true);
   }finally{phone.close();}
   let r=await client.callTool({name:'read_sensors',arguments:{}});assert.equal(JSON.parse(r.content[0].text).battery_pct,85);

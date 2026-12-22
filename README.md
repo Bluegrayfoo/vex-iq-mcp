@@ -262,3 +262,25 @@ Pass `tones`, an array with `note` (`C`, `D`, `E`, `F`, `G`, `A`, `B`, or `rest`
 The tool returns acceptance and planned duration; `python_status` reports brain playback completion. `stop_audio` with `target: "brain"` cancels the melody without disarming or stopping motors. Its default target is `all`, which also stops iPhone audio. Emergency stop cancels everything as before. Brain tone steps inside `run_sequence` wait for completion before advancing.
 
 Use `target: "phone"` for the optional iPhone synthesizer. That output supports arbitrary `frequency_hz` (0 is a rest), `waveform`, global/per-note `volume`, 512 entries, and repeat. Phone playback requires **Enable speaker** and returns acceptance immediately; add a wait step when coordinating it with movement. Source for the brain's supported notes and duration: https://api.vex.com/iq2/home/python/Sound.html.
+
+### Phone MIDI files, individual notes and text
+
+These tools target the paired iPhone and work without a brain connection:
+
+- `play_note`: specify exactly one of `note` (such as `C4`, `F#4`, `Bb3`), `midi_note` (0–127), or `frequency_hz`, plus optional `duration_ms`, `volume`, and `waveform`.
+- `play_midi_file`: in the Mac controls, expand **MIDI files for the phone**, upload a `.mid`/`.midi` file, and use the returned `file_id`. You can also pass `midi_base64` directly. Calling the tool with neither file argument lists uploaded IDs without playback. Uploaded files remain private in the ignored `midi-files/` directory and cannot be used to read arbitrary Mac files.
+- `display_text`: show plain `text` with optional `duration_ms`, `font_size`, `color`, `background`, and `mode` (`replace` or `overlay`). A duration of 0 persists; empty text clears it. Text is treated literally, including HTML-like strings. `face_status` reports the active text.
+
+Refresh `/iphonex` after upgrading, then tap **Enable speaker** for music. `stop_audio` stops MIDI and individual notes. All three tools can also be steps in `run_sequence`; phone music returns acceptance, so add a `wait` when following robot actions should wait for the music.
+
+MIDI playback supports Standard MIDI types 0 and 1, and type 2 with an explicit `track`. It preserves note timing, simultaneous notes, tempo changes, velocity and sustain. Optional parameters select `track` (zero-based), `channel` (1–16), `speed`, `transpose`, `repeat`, `volume`, and `waveform`. Percussion is skipped by default, or treated as pitches with `include_percussion: true`. The synth does not reproduce General MIDI instrument patches or pitch-bend effects; playback results report those limitations. Files are limited to 512 KiB, 20,000 playable notes, 64 simultaneous notes and one hour including repeats. MIDI parsing uses the MIT-licensed `midi-file` package: https://github.com/carter-thaxton/midi-file.
+
+Examples:
+
+```json
+{"note":"F#4","duration_ms":400,"waveform":"triangle"}
+```
+
+```json
+{"text":"Hello! I'm ρ.","duration_ms":4000,"color":"#5be0f7","mode":"replace"}
+```

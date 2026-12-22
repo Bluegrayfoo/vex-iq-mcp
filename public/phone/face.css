@@ -5,3 +5,5 @@
 
 /* Keep the camera decoding in Safari without displaying it over the face. */
 #video{position:fixed;top:0;left:0;width:2px;height:2px;opacity:.01;pointer-events:none}
+
+#phoneText{position:fixed;inset:0;padding:max(28px,env(safe-area-inset-top)) max(24px,env(safe-area-inset-right)) max(28px,env(safe-area-inset-bottom)) max(24px,env(safe-area-inset-left));display:flex;align-items:center;justify-content:center;text-align:center;white-space:pre-wrap;overflow-wrap:anywhere;overflow:auto;z-index:2;line-height:1.2}#phoneText[hidden]{display:none}#controls{z-index:3}
