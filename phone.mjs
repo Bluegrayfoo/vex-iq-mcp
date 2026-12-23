@@ -6,7 +6,7 @@ import {EventEmitter} from 'node:events';
 export class Phone {
  constructor({tokenFile}={}){this.tokenFile=tokenFile;this.cameraEvents=new EventEmitter();this.cameraEvents.setMaxListeners(100);this.viewers=0;this.frame=null;this.ws=null;this.pending=new Map();this.info={};this.code='';this.expires=0;this.token=tokenFile&&fs.existsSync(tokenFile)?fs.readFileSync(tokenFile,'utf8').trim():'';}
  pair(){this.code=String(randomBytes(4).readUInt32BE()%1000000).padStart(6,'0');this.expires=Date.now()+300000;return {code:this.code,expires_at:this.expires};}
- updateViewers(){this.notify({type:'camera_viewers',count:this.viewers});}
+ updateViewers(){this.notify({type:'camera_viewers',count:this.viewers+(this.positionTracking?1:0)});}
  notify(event){if(this.ws?.readyState===1)this.ws.send(JSON.stringify({event}));}
  status(){return {...this.info,paired:!!this.token,connected:this.ws?.readyState===1,camera_viewers:this.viewers,last_seen:this.lastSeen||null};}
  async command(action,args={}){

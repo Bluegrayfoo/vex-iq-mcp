@@ -1,0 +1,5 @@
+import {test} from 'node:test';import assert from 'node:assert/strict';import {compareFrames} from '../visual-motion.mjs';
+function image(){let seed=12345;return Uint8Array.from({length:64*96},()=>{seed=(seed*1664525+1013904223)>>>0;return seed>>>24;});}
+test('textured stationary scenes remain stationary despite an exposure shift',()=>{const a=image(),b=Uint8Array.from(a,v=>Math.min(255,v+5)),r=compareFrames(a,b,64,96);assert.equal(r.state,'stationary');assert.ok(r.confidence>.7);});
+test('measured image translation is detected independently of robot commands',()=>{const a=image(),b=new Uint8Array(a.length);for(let y=0;y<96;y++)for(let x=0;x<64;x++)b[y*64+x]=a[y*64+Math.max(0,x-2)];assert.equal(compareFrames(a,b,64,96).state,'moving');});
+test('blank or unrelated scenes report unknown rather than claiming movement',()=>{assert.equal(compareFrames(new Uint8Array(6144),new Uint8Array(6144),64,96).state,'unknown');const a=image(),b=Uint8Array.from(a,(_,i)=>a[(i*37)%a.length]);assert.equal(compareFrames(a,b,64,96).state,'unknown');});

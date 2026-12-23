@@ -1,3 +1,5 @@
+import {SensorPosition} from './sensor-position.mjs';
+import {VisualMotion} from './visual-motion.mjs';
 import {NoGoGuard} from './no-go.mjs';
 import {startScanSite} from './scan-site.mjs';
 import express from 'express';
@@ -16,7 +18,6 @@ import {BrainTones,brainTonePlan,normalizedTones} from './brain-tones.mjs';
 import {Bridge} from './bridge.mjs';
 import {Dashboard} from './dashboard.mjs';
 import {HouseMap,registerHouseMapTools} from './house-map.mjs';
-import {MapPosition} from './map-position.mjs';
 import {Motion,motionSchemas} from './motion.mjs';
 import {mountCamera,savedSecret} from './camera-view.mjs';
 import {Phone} from './phone.mjs';
@@ -51,12 +52,15 @@ const motion=new Motion(bridge,path.join(stateDir,'drivetrain-geometry.json'));
 const dashboard=new Dashboard(bridge,motion,phone);
 const scanSite=process.env.STATE_DIR?null:startScanSite(root,Number(process.env.SCAN_PORT||5182));
 const houseMap=new HouseMap(path.join(stateDir,'house-map-data'),root);
-const mapPosition=new MapPosition(bridge);houseMap.positionTracker=mapPosition;mapPosition.restore(houseMap.data.floorplan?.position_marker);
+const sensingFile=path.join(stateDir,'position-sensing.json');let sensing=fs.existsSync(sensingFile)?JSON.parse(fs.readFileSync(sensingFile,'utf8')):{};
+const mapPosition=new SensorPosition(bridge,{getGeometry:()=>sensing.wheel_circumference_mm?sensing:motion.geometry});houseMap.positionTracker=mapPosition;mapPosition.restore(houseMap.data.floorplan?.position_marker);
 const noGo=new NoGoGuard(houseMap,mapPosition,bridge,motion);bridge.beforeMotion=c=>noGo.check(c);bridge.validateSequence=steps=>noGo.sequence(steps);
 for(const runner of [bridge.python,bridge.native]){const start=runner.start.bind(runner);runner.start=(...args)=>{noGo.code();return start(...args);};}
 bridge.onSnapshot=snapshot=>{mapPosition.advance();mapPosition.ingest(snapshot);};
+const visualMotion=new VisualMotion(phone,{root,onObservation:o=>mapPosition.visual(o)});phone.positionTracking=true;
+let measurementAt=0;bridge.afterMotion=async c=>{if(!['motor','motors'].includes(c.action)||Date.now()-measurementAt<180||bridge.pending.size||!bridge.ready)return;measurementAt=Date.now();try{await bridge.execute({action:'read'});}catch{};};
 motion.beforeWheelMove=(left,right)=>{if(noGo.zones.length)noGo.wheels(noGo.pose(),left/1000,right/1000);};
-motion.beginMapTravel=before=>{const start=mapPosition.state(),origin=before.odometry;if(!start||!origin)return;const angle=(start.heading_deg-origin.heading_deg)*Math.PI/180,c=Math.cos(angle),s=Math.sin(angle);return snapshot=>{const od=snapshot.odometry;if(!od||!mapPosition.marker)return;const dx=(od.x_mm-origin.x_mm)/1000,dz=(od.y_mm-origin.y_mm)/1000;mapPosition.marker.x_m=start.x_m+c*dx-s*dz;mapPosition.marker.z_m=start.z_m+s*dx+c*dz;};};
+
 bridge.externalSteps=Object.fromEntries(Object.entries({...phoneSchemas,...motionSchemas,...mediaSchemas}).filter(([name])=>!['listen','get_camera_frame'].includes(name)).map(([name,schema])=>[name,z.object({action:z.literal(name),...schema})]));
 bridge.externalExecute=step=>{noGo.check(step);return mediaSchemas[step.action]?mediaAction(step.action,step):step.action==='stop_audio'?stopAudioTargets(phone,brainTones,step):step.action==='play_tone_sequence'&&step.target==='brain'?brainTones.run(step):motionSchemas[step.action]?motion.run(step):phone.command(step.action,step.action==='play_tone_sequence'?{...step,tones:normalizedTones(step),waveform:step.waveform??'sine',volume:step.volume??.5}:step);};
 bridge.validateExternal=step=>{if(step.action==='play_note')phoneNote(step);if(step.action==='play_tone_sequence'&&step.target==='brain')brainTonePlan(step);};
@@ -88,6 +92,8 @@ ui.post('/api/python/install',route(async req=>{const result=await bridge.python
 ui.post('/api/python/resume',route(()=>bridge.python.resume()));
 ui.post('/api/python/run',route(req=>bridge.python.start(req.body.code,{mode:req.body.mode})));
 ui.get('/api/python/source',(_req,res)=>res.type('text/plain').send(pythonKernel(bridge.config)));
+ui.get('/api/position-sensing',route(()=>({...sensing,camera:visualMotion.status()})));
+ui.post('/api/position-sensing',route(req=>{sensing=z.object({wheel_circumference_mm:z.number().positive().max(2000),gear_ratio:z.number().positive().max(100).default(1)}).parse(req.body);fs.writeFileSync(sensingFile,JSON.stringify(sensing,null,2));mapPosition.resetMeasurements();return sensing;}));
 ui.get('/api/drivetrain/geometry',route(()=>motion.geometry));
 ui.post('/api/drivetrain/geometry',route(req=>motion.configure(req.body)));
 ui.post('/api/collision-guard',route(req=>motion.guard(req.body)));
@@ -165,4 +171,4 @@ const remote=createServer(mcp);phone.attach(remote);phone.attach(http);
 http.listen(uiPort,'127.0.0.1',()=>console.log(`VEX IQ Control: http://localhost:${uiPort}`));
 remote.listen(mcpPort,'127.0.0.1',()=>console.log(`MCP listener: 127.0.0.1:${mcpPort} (copy private MCP path from local site)`));
 for(const s of [http,remote])s.on('error',e=>{console.error(e.message);process.exitCode=1;http.close();remote.close();});
-for(const signal of ['SIGINT','SIGTERM'])process.on(signal,async()=>{scanSite?.close();houseMap.close();try{await bridge.execute({action:'stop'});}catch{}wss.close();http.close();remote.close();process.exit();});
+for(const signal of ['SIGINT','SIGTERM'])process.on(signal,async()=>{scanSite?.close();visualMotion.close();houseMap.close();try{await bridge.execute({action:'stop'});}catch{}wss.close();http.close();remote.close();process.exit();});

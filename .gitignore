@@ -34,3 +34,5 @@ native/**/DerivedData/
 registration-jobs/
 
 .scan-registration-token
+
+position-sensing.json
