@@ -1,3 +1,4 @@
+import {unzipSync} from 'three/addons/libs/fflate.module.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import {randomBytes} from 'node:crypto';
@@ -33,6 +34,12 @@ export class HouseMap {
  move(id,input){idSchema.parse(id);const item=this.data.items.find(i=>i.id===id);if(!item)throw Error('Map object not found.');if(item.type!=='model')throw Error('Choose a reconstructed 3D model to transform.');item.transform=transformSchema.parse({...item.transform,...transformPatchSchema.parse(input)});this.save();return structuredClone(item);}
  remove(id){idSchema.parse(id);const index=this.data.items.findIndex(i=>i.id===id);if(index<0)throw Error('Map item not found.');this.data.items.splice(index,1);this.save();return {removed:true};}
  modelPath(id){idSchema.parse(id);if(!this.data.items.some(i=>i.id===id&&i.type==='model'))throw Error('Model not found.');return path.join(this.scanDir(id),'model.usdz');}
+ importModel(bytes,label='House scan'){
+  if(!Buffer.isBuffer(bytes)||bytes.length<30||bytes.length>250*1024*1024||bytes.readUInt32LE(0)!==0x04034b50)throw Error('Choose a USDZ model up to 250 MB.');
+  let usd=false,total=0;try{unzipSync(new Uint8Array(bytes),{filter:file=>{total+=file.originalSize;if(total>1024*1024*1024)throw Error('Expanded model exceeds 1 GB.');if(/\.(usd|usda|usdc)$/i.test(file.name)&&file.originalSize>0)usd=true;return false;}});}catch{throw Error('Invalid USDZ archive. Export a fresh USDZ from the scanner.');}if(!usd)throw Error('This archive contains no USD model.');
+  const name=z.string().min(1).max(100).parse(decodeURIComponent(String(label)));const id=newId();fs.mkdirSync(this.scanDir(id),{recursive:true,mode:0o700});fs.writeFileSync(path.join(this.scanDir(id),'model.usdz'),bytes,{mode:0o600});
+  const item={id,type:'model',label:name,source:'import',origin:'center_floor',model_url:'/api/house-map/models/'+id+'.usdz',transform:transformSchema.parse({}),created_at:new Date().toISOString()};this.data.items.push(item);this.save();return structuredClone(item);
+ }
  async ensureHelper(){
   const source=path.join(this.root,'native/object-capture/Sources/RhoObjectCapture/main.swift');
   if(!fs.existsSync(this.binary)||fs.statSync(this.binary).mtimeMs<fs.statSync(source).mtimeMs){await this.run(process.execPath,[path.join(this.root,'scripts/build-object-capture.mjs')],{timeout:240000,maxBuffer:200000});}

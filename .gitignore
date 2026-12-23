@@ -27,3 +27,6 @@ house-map-data/
 native/**/.build/
 
 public/dash/scene3d.bundle.js
+
+native/**/xcuserdata/
+native/**/DerivedData/

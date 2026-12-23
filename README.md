@@ -302,3 +302,11 @@ Examples:
 ```json
 {"text":"Hello! I'm ρ.","duration_ms":4000,"color":"#5be0f7","mode":"replace"}
 ```
+
+## iPad LiDAR and imported house models
+
+The scan site runs at `http://localhost:5182` and on this Mac's LAN address printed by `npm start`. On the iPad, use `http://<Mac-Wi-Fi-IP>:5182`; localhost on the iPad refers to the iPad itself. Port 5182 serves only the scan guide and local-file viewer, with no robot controls or private MCP endpoint. The control site remains loopback-only.
+
+Apple's LiDAR room scanner is in the native companion at `native/RhoScan/RhoScan.xcodeproj`. See its README for Xcode installation and continuous ARKit mesh capture. Export a USDZ using the share sheet, then choose **Import model** at `/dash` on the Mac. ARKit exports detected surfaces as a single LiDAR mesh, without camera textures in this version. Uploaded USDZ files stay in the local ignored house-map directory.
+
+Models now have their horizontal bounding-box center at `(0,0)` and their floor at height zero before map transforms apply. **Walk** in 3D switches to an eye-height virtual camera: drag to look, WASD/arrows or on-screen arrows to move. It is a free walkthrough without wall collision, and never moves the robot. **Orbit** restores the editor view.
