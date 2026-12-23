@@ -4,35 +4,57 @@ const norm=a=>((a%360)+360)%360;
 export {centerFromCorner} from './public/dash/position-math.js';
 import {centerFromCorner} from './public/dash/position-math.js';
 export class MapPosition {
- constructor(bridge,{clock=Date.now}={}){this.bridge=bridge;this.clock=clock;this.marker=null;this.motors=new Map();this.at=clock();this.heading=null;this.headingAt=0;this.handCount=null;this.snapshotAt=null;this.sensorAt=-Infinity;this.log=[];this.sessionValid=false;}
- place(input){const a=placementSchema.parse(input),snapshot=this.bridge.latest;this.motors.clear();this.log=[];this.at=this.clock();this.snapshotAt=null;this.sensorAt=-Infinity;this.sessionValid=true;this.signature=JSON.stringify([this.bridge.runtimeGeneration,this.bridge.drive,this.bridge.config]);this.heading=null;this.handCount=null;this.marker={...a,...centerFromCorner(a),heading_deg:norm(a.heading_deg),label:'You are here',source:'tap_and_movement_log',status:'estimated',placed_at:new Date(this.at).toISOString(),accelerometer_available:false};this.ingest(snapshot);this.offset=this.heading===null?null:norm(a.heading_deg-this.heading);if(this.offset===null)this.marker.status='placed';return this.state();}
- restore(marker){this.marker=marker?{...marker,status:'needs_tap',reason:'Server restarted. Place Rho again.'}:null;this.sessionValid=false;this.motors.clear();this.at=this.clock();}
- clear(){this.marker=null;this.motors.clear();this.log=[];}
- ingest(snapshot){if(!snapshot||snapshot.received_at&&snapshot.received_at===this.snapshotAt)return;const observed=snapshot.received_at?Date.parse(snapshot.received_at):this.clock();if(!Number.isFinite(observed)||observed<this.sensorAt)return;this.sensorAt=observed;this.snapshotAt=snapshot.received_at;
- if(Number.isFinite(snapshot.heading_deg)){this.heading=snapshot.heading_deg;this.headingAt=this.clock();}
- const count=snapshot.inertial?.manual_motion_count??snapshot.manual_motion_count;
- if(Number.isFinite(count)){if(this.marker)this.marker.accelerometer_available=true;if(this.handCount!==null&&count!==this.handCount&&this.marker){this.marker.status='needs_tap';this.marker.reason='Accelerometer detected movement by hand. Tap the front-left corner again.';this.motors.clear();}this.handCount=count;}
+ constructor(bridge,{clock=Date.now}={}){this.bridge=bridge;this.clock=clock;this.marker=null;this.motors=new Map();this.at=clock();this.heading=null;this.offset=null;this.handCount=null;this.snapshotAt=null;this.sensorAt=-Infinity;this.lastSystemMs=null;this.lastManual=null;this.manualAngle=null;this.manualFrameStart=null;this.log=[];this.sessionValid=true;}
+ signatureKey(){return JSON.stringify([this.bridge.runtimeGeneration,this.bridge.drive,this.bridge.config]);}
+ place(input){const a=placementSchema.parse(input);this.clear();this.at=this.clock();this.signature=this.signatureKey();this.marker={...a,...centerFromCorner(a),heading_deg:norm(a.heading_deg),label:'You are here',source:'tap_and_movement_log',status:'estimated',placed_at:new Date(this.at).toISOString(),accelerometer_available:false};this.ingest(this.bridge.latest);return this.state();}
+ restore(saved){this.clear();if(!saved)return;const tracking=saved.tracking_state||{};this.marker={...saved,status:saved.status==='needs_initial_placement'?'needs_initial_placement':'estimated'};delete this.marker.tracking_state;if(this.marker.status==='needs_initial_placement')this.sessionValid=false;else delete this.marker.reason;this.offset=tracking.offset??null;this.heading=tracking.heading??null;this.handCount=tracking.handCount??null;this.lastSystemMs=tracking.lastSystemMs??null;this.lastManual=tracking.lastManual??null;this.manualAngle=tracking.manualAngle??null;this.manualFrameStart=tracking.manualFrameStart??null;this.signature=this.signatureKey();this.rebaseHeading=this.offset===null;}
+ clear(){this.marker=null;this.motors.clear();this.log=[];this.heading=null;this.offset=null;this.handCount=null;this.snapshotAt=null;this.sensorAt=-Infinity;this.lastSystemMs=null;this.lastManual=null;this.manualAngle=null;this.manualFrameStart=null;this.sessionValid=true;this.at=this.clock();}
+ checkpoint(){return {offset:this.offset,heading:this.heading,handCount:this.handCount,lastSystemMs:this.lastSystemMs,lastManual:this.lastManual,manualAngle:this.manualAngle,manualFrameStart:this.manualFrameStart};}
+ ingest(snapshot){
+  if(!snapshot||snapshot.received_at&&snapshot.received_at===this.snapshotAt)return;const observed=snapshot.received_at?Date.parse(snapshot.received_at):this.clock();if(!Number.isFinite(observed)||observed<this.sensorAt)return;this.sensorAt=observed;this.snapshotAt=snapshot.received_at;
+  const system=snapshot.brain_time_ms;
+  if(Number.isFinite(system)){
+   const wrapped=this.lastSystemMs>4294900000&&system<60000;
+   if(this.lastSystemMs!==null&&system+100<this.lastSystemMs&&!wrapped&&this.marker){this.marker.status='needs_initial_placement';this.marker.reason='Brain power cycle detected. Set the starting location once.';this.sessionValid=false;this.motors.clear();}
+   this.lastSystemMs=system;
+  }
+  if(Number.isFinite(snapshot.manual_frame_start_ms)&&snapshot.manual_frame_start_ms!==this.manualFrameStart){this.manualFrameStart=snapshot.manual_frame_start_ms;this.rebaseHeading=true;this.lastManual=null;this.manualAngle=null;}
+  if(Number.isFinite(snapshot.heading_deg)){this.heading=snapshot.heading_deg;if(this.marker&&(this.offset===null||this.rebaseHeading)){this.offset=norm(this.marker.heading_deg-this.heading);this.rebaseHeading=false;}}
+  const count=snapshot.inertial?.manual_motion_count??snapshot.manual_motion_count;
+  if(Number.isFinite(count)){
+   if(this.marker)this.marker.accelerometer_available=true;
+   if(this.handCount!==null&&count!==this.handCount&&this.marker){this.marker.manual_handling_events=(this.marker.manual_handling_events||0)+1;this.marker.reason='Manual movement detected; position continues as an estimate.';if(count<this.handCount)this.lastManual=null;}
+   this.handCount=count;
+  }
+  const manual=snapshot.manual_position_m;
+  if(this.marker&&this.sessionValid&&Array.isArray(manual)&&manual.length===2&&manual.every(Number.isFinite)){
+   if(this.manualAngle===null||this.lastManual===null)this.manualAngle=((this.offset||0)+(snapshot.manual_frame_heading_deg||0))*Math.PI/180;
+   if(this.lastManual){const dx=manual[0]-this.lastManual[0],dy=manual[1]-this.lastManual[1],c=Math.cos(this.manualAngle),s=Math.sin(this.manualAngle);this.marker.x_m+=c*dx-s*dy;this.marker.z_m+=s*dx+c*dy;}
+   this.lastManual=[...manual];this.marker.manual_position_available=true;
+  }
  }
  advance(now=this.clock()){
-  if(now<this.at){this.at=now;return;}const marker=this.marker;
-  if(!marker||!this.sessionValid||['needs_tap','uncertain'].includes(marker.status)){this.at=now;return;}
+  if(now<this.at){this.at=now;return;}if(!this.marker||!this.sessionValid){this.at=now;return;}
   const drive=this.bridge.drive||{left:[],right:[]};const sides=side=>side.length?side.reduce((total,m)=>total+(this.motors.get(m.port)?.speed||0)*(m.reversed?-1:1),0)/side.length:0;
   while(this.at<now){if(!this.motors.size){this.at=now;break;}let end=Math.min(now,this.at+100);for(const motor of this.motors.values())if(motor.end>this.at)end=Math.min(end,motor.end);for(const [port,motor] of this.motors)if(motor.end<=this.at)this.motors.delete(port);
-   const speed=(sides(drive.left)+sides(drive.right))/200*marker.speed_mm_s_at_100/1000,dt=(end-this.at)/1000;
-   if(speed&&this.offset!==null&&this.heading!==null){const h=(this.heading+this.offset)*Math.PI/180;marker.x_m+=Math.cos(h)*speed*dt;marker.z_m+=Math.sin(h)*speed*dt;marker.status='estimated';}
-   else if(speed){marker.status='uncertain';marker.reason='Place again with an inertial heading before tracking movement.';this.motors.clear();}
+   const speed=(sides(drive.left)+sides(drive.right))/200*this.marker.speed_mm_s_at_100/1000,dt=(end-this.at)/1000;
+   if(speed){const h=(this.heading!==null&&this.offset!==null?this.heading+this.offset:this.marker.heading_deg)*Math.PI/180;this.marker.x_m+=Math.cos(h)*speed*dt;this.marker.z_m+=Math.sin(h)*speed*dt;}
    this.at=end;
   }
  }
  event(event){this.advance();if(!this.marker)return;
   if(event.action==='movement_accepted'){
-   const {command:c,result:r={}}=event;this.ingest({...r,received_at:undefined});
-   if(c.action==='turn'){this.motors.clear();return;}
-   const motors=c.action==='motor'?[{port:c.port,speed:c.speed}]:c.motors||[];
-   for(const motor of motors){if(!motor.speed)this.motors.delete(motor.port);else this.motors.set(motor.port,{speed:motor.speed,end:c.duration_ms==null?Infinity:this.clock()+c.duration_ms});}
+   const {command:c,result:r={}}=event;this.ingest({...r,received_at:undefined});if(c.action==='turn'){this.motors.clear();return;}
+   const motors=c.action==='motor'?[{port:c.port,speed:c.speed}]:c.motors||[];for(const motor of motors){if(!motor.speed)this.motors.delete(motor.port);else this.motors.set(motor.port,{speed:motor.speed,end:c.duration_ms==null?Infinity:this.clock()+c.duration_ms});}
    this.log.push({at:this.clock(),action:c.action,motors,duration_ms:c.duration_ms});if(this.log.length>100)this.log.shift();
-  } else if(event.action==='disarm'){this.motors.clear();if(/disconnect|lost|timeout|watchdog|physical/i.test(event.reason||'')){this.marker.status='needs_tap';this.marker.reason='Connection interrupted. Position needs checking.';}}
-  else if(event.action==='calibrate_inertial'){this.motors.clear();this.marker.status='needs_tap';this.marker.reason='Inertial reference changed. Place Rho again.';}
+  }else if(event.action==='disarm'){this.motors.clear();}
+  else if(event.action==='calibrate_inertial'){this.motors.clear();this.rebaseHeading=true;}
  }
- state(){if(this.marker&&this.bridge.armed===false&&this.motors.size){this.advance();this.motors.clear();this.marker.status='needs_tap';this.marker.reason='Control stopped unexpectedly. Check the position.';}if(this.marker&&this.sessionValid&&this.signature!==JSON.stringify([this.bridge.runtimeGeneration,this.bridge.drive,this.bridge.config])){this.marker.status='needs_tap';this.marker.reason='Robot session changed. Place Rho again.';this.motors.clear();}this.advance();this.ingest(this.bridge.latest);if(!this.marker)return null;if(this.heading!==null&&this.offset!==null&&this.marker.status!=='needs_tap')this.marker.heading_deg=norm(this.heading+this.offset);return {...this.marker,estimate_only:true,movement_log_segments:this.log.length};}
+ state(){
+  if(this.marker&&this.signature!==this.signatureKey()){this.advance();this.motors.clear();this.signature=this.signatureKey();}
+  if(this.bridge.armed===false&&this.motors.size){this.advance();this.motors.clear();}
+  this.advance();this.ingest(this.bridge.latest);if(!this.marker)return null;
+  if(this.sessionValid&&this.heading!==null&&this.offset!==null)this.marker.heading_deg=norm(this.heading+this.offset);
+  return {...this.marker,estimate_only:true,power_cycle_detection_available:this.lastSystemMs!==null,manual_position_available:!!this.marker.manual_position_available,movement_log_segments:this.log.length};
+ }
 }
