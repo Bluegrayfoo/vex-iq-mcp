@@ -91,7 +91,7 @@ phone.mount(ui,root);mountCamera(ui,phone,root,{local:true,viewToken:cameraViewT
 ui.get('/api/house-map',route(()=>houseMap.state()));
 ui.post('/api/house-map/scans',route(req=>houseMap.create(req.body.label)));
 ui.post('/api/house-map/scans/:id/photos',express.raw({type:['image/jpeg','image/png','image/heic','image/heif','application/octet-stream'],limit:'25mb'}),route(req=>houseMap.addPhoto(req.params.id,req.body)));
-ui.post('/api/house-map/scans/:id/capture',route(async req=>{const frame=await phone.command('get_camera_frame',{resolution:'1280x720',quality:.95});return houseMap.addPhoto(req.params.id,Buffer.from(frame.data,'base64'));}));
+ui.post('/api/house-map/scans/:id/capture',route(async req=>{const frame=await phone.command('get_camera_frame',{resolution:'1920x1080',quality:.95});return houseMap.addPhoto(req.params.id,Buffer.from(frame.data,'base64'));}));
 ui.post('/api/house-map/scans/:id/reconstruct',route(req=>houseMap.reconstruct(req.params.id,req.body)));
 ui.post('/api/house-map/scans/:id/cancel',route(req=>houseMap.cancelScan(req.params.id)));
 ui.post('/api/house-map/lines',route(req=>houseMap.addLine(req.body)));

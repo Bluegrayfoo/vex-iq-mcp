@@ -4,6 +4,10 @@ import RealityKit
 func emit(_ object: [String: Any]) {
     if let data = try? JSONSerialization.data(withJSONObject: object), let line = String(data: data, encoding: .utf8) { print(line); fflush(stdout) }
 }
+func fail(_ error: Swift.Error) {
+    let detail = error as NSError
+    emit(["error": error.localizedDescription, "domain": detail.domain, "code": detail.code, "debug": String(reflecting: error)])
+}
 @main struct RhoObjectCapture {
     static func main() async {
         if CommandLine.arguments.contains("--check") {
@@ -14,6 +18,8 @@ func emit(_ object: [String: Any]) {
         do {
             var configuration = PhotogrammetrySession.Configuration()
             configuration.sampleOrdering = .unordered
+            configuration.featureSensitivity = .high
+            configuration.isObjectMaskingEnabled = false
             let session = try PhotogrammetrySession(input: URL(fileURLWithPath: CommandLine.arguments[1]), configuration: configuration)
             let output = URL(fileURLWithPath: CommandLine.arguments[2])
             let request = PhotogrammetrySession.Request.modelFile(url: output, detail: .reduced)
@@ -22,7 +28,7 @@ func emit(_ object: [String: Any]) {
                 switch update {
                 case .requestProgress(_, let fraction): emit(["progress": fraction])
                 case .requestComplete(_, _): emit(["complete": true])
-                case .requestError(_, let error): emit(["error": error.localizedDescription]); exit(1)
+                case .requestError(_, let error): fail(error); exit(1)
                 case .processingComplete: return
                 case .processingCancelled: emit(["error": "Reconstruction cancelled."]); exit(1)
                 case .invalidSample(let id, let reason): emit(["warning": "Invalid photo \(id): \(reason)"])
@@ -30,6 +36,6 @@ func emit(_ object: [String: Any]) {
                 default: break
                 }
             }
-        } catch { emit(["error": error.localizedDescription]); exit(1) }
+        } catch { fail(error); exit(1) }
     }
 }

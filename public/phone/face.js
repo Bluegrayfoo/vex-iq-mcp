@@ -22,7 +22,7 @@ async function camera(enabled=true,newFacing=facing,fps=desiredFps){
   if(!isSecureContext)throw Error('Camera needs HTTPS. Open this page at your fixed ngrok URL.');
   if(stream?.getVideoTracks()[0]?.readyState==='live'&&newFacing===facing&&fps===desiredFps){await video.play();saveCamera(true);return status().camera;}
   stream?.getTracks().forEach(t=>t.stop());stream=null;facing=newFacing;desiredFps=fps;lastVideoTime=-1;
-  const media=await navigator.mediaDevices.getUserMedia({video:{facingMode:facing,frameRate:{ideal:fps,max:fps}},audio:false});
+  const media=await navigator.mediaDevices.getUserMedia({video:{facingMode:facing,frameRate:{ideal:fps,max:fps},width:{ideal:1920},resizeMode:{ideal:'none'}},audio:false});
   if(generation!==cameraGeneration){media.getTracks().forEach(t=>t.stop());return status().camera;}stream=media;video.srcObject=media;video.muted=true;video.playsInline=true;await video.play();if(generation!==cameraGeneration)return status().camera;cameraStarted=Date.now();cameraFrames=0;cameraError='';saveCamera(true);connection.sendStatus();return status().camera;
  }catch(error){cameraError=error.message;connection.sendStatus();throw error;}})();
  try{return await cameraStarting;}finally{cameraStarting=null;}
