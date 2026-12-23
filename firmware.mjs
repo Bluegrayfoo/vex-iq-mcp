@@ -23,6 +23,13 @@ bool armed=false;
 double lastBeat=0, motorEnd[13]={0},pumpEnd[13]={0};
 double now(){return Brain.Timer.time(msec);}
 IQTurnController Turn;
+unsigned long manualMotionCount=0;double accelBase[3]={0,0,0},lastMotorMotion=0;bool accelReady=false,handlingLatch=false;int handlingTicks=0,quietTicks=0;
+void sampleHandling(double t){if(!Imu.installed()||Imu.isCalibrating())return;double a[3]={Imu.acceleration(axisType::xaxis),Imu.acceleration(axisType::yaxis),Imu.acceleration(axisType::zaxis)};
+bool commanded=Turn.state==IQTurnController::running;for(int p=1;p<=12;p++)if(motorEnd[p]!=0)commanded=true;if(commanded)lastMotorMotion=t;
+if(!accelReady){for(int i=0;i<3;i++)accelBase[i]=a[i];accelReady=true;return;}double change=0;for(int i=0;i<3;i++){double d=a[i]-accelBase[i];change+=d*d;accelBase[i]+=.015*d;}
+if(commanded||t-lastMotorMotion<350){handlingTicks=0;quietTicks=0;return;}
+if(change>.0144){quietTicks=0;if(++handlingTicks>=3&&!handlingLatch){manualMotionCount++;handlingLatch=true;}}else{handlingTicks=0;if(++quietTicks>25)handlingLatch=false;}}
+
 int drivePorts[12]={0},driveLeftCount=0,driveCount=0;
 bool imuCalibrated=false,imuCalibrating=false;
 double calibrationStart=0;
@@ -35,12 +42,13 @@ ${each('motor',p=>`if(motorEnd[${p}]>0&&t>=motorEnd[${p}]){d${p}.stop(brake);mot
 ${each('pneumatic',p=>`if(pumpEnd[${p}]>0&&t>=pumpEnd[${p}]){d${p}.pumpOff();pumpEnd[${p}]=0;}`)}
 if(imuCalibrating){if(t-calibrationStart>10000){imuCalibrating=false;imuCalibrated=false;}else if(t-calibrationStart>500&&!Imu.isCalibrating()){imuCalibrating=false;imuCalibrated=Imu.installed();}}
 if(Turn.state==IQTurnController::running){bool motorsReady=true;for(int i=0;i<driveCount;i++)if(!validMotor(abs(drivePorts[i])))motorsReady=false;int power=Turn.update(t,Imu.rotation(),Imu.installed()&&imuCalibrated&&!imuCalibrating&&!Imu.isCalibrating()&&motorsReady);for(int i=0;i<driveCount;i++){int signedPower=i<driveLeftCount?power:-power;if(drivePorts[i]<0)signedPower=-signedPower;startMotor(abs(drivePorts[i]),signedPower,-1);}if(Turn.state==IQTurnController::failed)halt();}
-guard.unlock();wait(20,msec);}return 0;}
+sampleHandling(t);guard.unlock();wait(20,msec);}return 0;}
 char snap[4096];
 void append(char* buffer,int &used,const char* format,...){if(used>=4095)return;va_list args;va_start(args,format);int n=vsnprintf(buffer+used,4096-used,format,args);va_end(args);if(n>0){used+=n;if(used>4095)used=4095;}}
 void snapshot(long id){int used=0;append(snap,used,"\\036IQMCP {\\"id\\":%ld,\\"ok\\":true,\\"configId\\":\\"${configId(config)}\\",\\"armed\\":%s,\\"battery_pct\\":%u,\\"battery_volts\\":%.2f,\\"heading_deg\\":%.2f,\\"sensors\\":[",id,armed?"true":"false",(unsigned)Brain.Battery.capacity(),Brain.Battery.voltage(),Imu.heading());bool comma=false;
 ${telemetry}
-append(snap,used,"],\\"inertial\\":{\\"installed\\":%s,\\"calibrating\\":%s,\\"calibrated\\":%s,\\"rotation_deg\\":%.2f,\\"turn\\":{\\"id\\":%ld,\\"status\\":\\"%s\\",\\"target_rotation_deg\\":%.2f,\\"error_deg\\":%.2f,\\"reason\\":\\"%s\\"}}}\\n",Imu.installed()?"true":"false",(imuCalibrating||Imu.isCalibrating())?"true":"false",imuCalibrated?"true":"false",Imu.rotation(),Turn.id,Turn.status(),Turn.target,Turn.error,Turn.reason);printf("%s",snap);}
+append(snap,used,"],\\"acceleration_g\\":[%.3f,%.3f,%.3f],\\"manual_motion_count\\":%lu",Imu.acceleration(axisType::xaxis),Imu.acceleration(axisType::yaxis),Imu.acceleration(axisType::zaxis),manualMotionCount);
+append(snap,used,",\\"inertial\\":{\\"installed\\":%s,\\"calibrating\\":%s,\\"calibrated\\":%s,\\"rotation_deg\\":%.2f,\\"turn\\":{\\"id\\":%ld,\\"status\\":\\"%s\\",\\"target_rotation_deg\\":%.2f,\\"error_deg\\":%.2f,\\"reason\\":\\"%s\\"}}}\\n",Imu.installed()?"true":"false",(imuCalibrating||Imu.isCalibrating())?"true":"false",imuCalibrated?"true":"false",Imu.rotation(),Turn.id,Turn.status(),Turn.target,Turn.error,Turn.reason);printf("%s",snap);}
 int main(){setvbuf(stdout,NULL,_IONBF,0);setvbuf(stdin,NULL,_IONBF,0);halt();showOpenAILogo();thread safety(watchdog);char line[160];
 while(fgets(line,sizeof(line),stdin)){
 // Discard oversized frames rather than executing a truncated command.
@@ -65,7 +73,7 @@ else if(op==10 && (p==0||p==1) && b>=1 && b<=100){int timeout=0,tolerance=0,left
 if(ok){cursor+=used;for(int i=0;i<left+right;i++){used=0;if(sscanf(cursor,"%d %n",&selected[i],&used)!=1||used<=0){ok=false;break;}cursor+=used;if(selected[i]<-12||selected[i]>12||selected[i]==0||!validMotor(abs(selected[i]))){ok=false;break;}for(int j=0;j<i;j++)if(abs(selected[i])==abs(selected[j]))ok=false;}}
 if(ok){stopDrive();driveCount=left+right;driveLeftCount=left;for(int i=0;i<driveCount;i++){drivePorts[i]=selected[i];startMotor(abs(selected[i]),0,0);}Turn.start(id,Imu.rotation(),Imu.heading(),a/100.0,p==1,b,tolerance/100.0,timeout,now());}}
 else ok=false;
-printf("\\036IQMCP {\\"id\\":%ld,\\"ok\\":%s,\\"armed\\":%s}\\n",id,ok?"true":"false",armed?"true":"false");guard.unlock();}
+printf("\\036IQMCP {\\"id\\":%ld,\\"ok\\":%s,\\"armed\\":%s,\\"heading_deg\\":%.2f,\\"manual_motion_count\\":%lu}\\n",id,ok?"true":"false",armed?"true":"false",Imu.heading(),manualMotionCount);guard.unlock();}
 halt();return 0;}
 `;
 }

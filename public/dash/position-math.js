@@ -1,0 +1,1 @@
+export function centerFromCorner(a){const h=a.heading_deg*Math.PI/180,c=Math.cos(h),s=Math.sin(h);return {x_m:a.corner_x_m-c*a.length_mm/2000-s*a.width_mm/2000,z_m:a.corner_z_m-s*a.length_mm/2000+c*a.width_mm/2000};}
