@@ -8,11 +8,13 @@
 
 /* Begin PBXBuildFile section */
 		A00000000000000000000010 /* RhoScan.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000005 /* RhoScan.swift */; };
+A00000000000000000000021 = {isa = PBXBuildFile; fileRef = A00000000000000000000020; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
 		A00000000000000000000005 /* RhoScan.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RhoScan.swift; sourceTree = "<group>"; };
 		A00000000000000000000006 /* RhoScan.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; path = RhoScan.app; sourceTree = BUILT_PRODUCTS_DIR; };
+A00000000000000000000020 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeshArchive.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXGroup section */
@@ -20,6 +22,7 @@
 			isa = PBXGroup;
 			children = (
 				A00000000000000000000005 /* RhoScan.swift */,
+ A00000000000000000000020,
 				A00000000000000000000003 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -81,6 +84,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				A00000000000000000000010 /* RhoScan.swift in Sources */,
+ A00000000000000000000021,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

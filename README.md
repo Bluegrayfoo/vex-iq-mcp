@@ -310,3 +310,5 @@ The scan site runs at `http://localhost:5182` and on this Mac's LAN address prin
 Apple's LiDAR room scanner is in the native companion at `native/RhoScan/RhoScan.xcodeproj`. See its README for Xcode installation and continuous ARKit mesh capture. Export a USDZ using the share sheet, then choose **Import model** at `/dash` on the Mac. ARKit exports detected surfaces as a single LiDAR mesh, without camera textures in this version. Uploaded USDZ files stay in the local ignored house-map directory.
 
 Models now have their horizontal bounding-box center at `(0,0)` and their floor at height zero before map transforms apply. **Walk** in 3D switches to an eye-height virtual camera: drag to look, WASD/arrows or on-screen arrows to move. It is a free walkthrough without wall collision, and never moves the robot. **Orbit** restores the editor view.
+
+The iPad scanner now shows a green surface envelope without camera video, checkpoints captured sections continuously to Documents/RhoScans, and streams USDZ export off the main thread. Saved sections remain available after export failure or restart. See the companion README for recovery and large-export validation details.
