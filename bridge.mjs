@@ -40,12 +40,13 @@ export class Bridge {
    catch(error){if(job.status==='running'){job.status='failed';job.reason=error.message;job.finished_at=new Date().toISOString();this.record({action:'sequence_failed',reason:error.message});try{await this.execute({action:'stop'});}catch{this.armed=false;}}}
   })();return this.sequenceStatus();
  }
- async execute(input,{sequenceId}={}){const c=commandSchema.parse(input);
+ async execute(input,{sequenceId,guard}={}){const c=commandSchema.parse(input);
   if(c.action==='calibrate'){if(this.runtime==='python'&&this.python?.hadCode)await this.python.resume();if(this.native?.active)await this.native.restore();await this.execute({action:'stop'});const result=await this.request(wire(c));if(!result?.ok)throw Error('Brain rejected inertial calibration.');this.record({action:'calibrate_inertial'});return {...result,accepted:true,message:'Calibration started. Keep the robot stationary. Read sensors until inertial.calibrated is true and calibrating is false, then enable control locally.'};}
   if(c.action==='stop'){const pythonNeedsHalt=this.runtime==='python'&&this.python?.hadCode;this.python?.cancel('Emergency stop requested');const nativeNeedsHalt=this.native?.active||['transferring','starting'].includes(this.native?.job?.status);this.native?.cancel('Emergency stop requested');this.cancelSequence('Emergency stop requested');this.record({action:'disarm',reason:'Emergency stop requested'});this.armed=false;if(pythonNeedsHalt)return this.python.stop();if(nativeNeedsHalt)return this.native.stop();const r=await this.request(wire(c),{allowUnready:true,priority:true});if(!r?.ok)throw Error('Brain did not confirm STOP');return r;}
   if(this.sequence?.status==='running'&&sequenceId!==this.sequence.id&&c.action!=='read')throw Error('A sequence is running. Cancel it before sending other actions.');
   if(c.action==='turn'&&!sequenceId)throw Error('Use the turn tools or a turn step in run_sequence to monitor completion.');
   if(c.action!=='read'&&this.pending.size&&[...this.pending.values()].every(p=>p.isRead))await this.waitForTelemetry();
+  if(guard&&!guard())throw Error('Control gesture was released before movement was sent.');
   if(c.action!=='read'&&!this.armed)throw Error('Control is disarmed. Enable control in the local site.');
   this.validatePorts(c);this.beforeMotion?.(c);
   this.record({action:c.action});

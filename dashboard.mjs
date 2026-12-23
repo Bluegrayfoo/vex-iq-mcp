@@ -1,3 +1,4 @@
+import {cardinalVector} from './public/dash/drive-math.js';
 import {z} from 'zod';
 import {setTimeout as sleep} from 'node:timers/promises';
 export const driveInput=z.object({lease_id:z.string().uuid(),x:z.number().finite().min(-1).max(1),y:z.number().finite().min(-1).max(1),speed:z.number().int().min(1).max(100).default(50)}).strict();
@@ -19,11 +20,12 @@ export class Dashboard {
   const a=driveInput.parse(input);if(this.closed.has(a.lease_id))throw Error('This control gesture has ended. Release and start again.');
   if(!this.bridge.ready||!this.bridge.armed)throw Error('Verify the brain and enable robot control first.');if(this.bridge.sequence?.status==='running')throw Error('Wait for the current sequence or cancel it before manual driving.');
   const readDeadline=Date.now()+300;while(this.reading&&Date.now()<readDeadline)await sleep(10);if(!this.bridge.ready||!this.bridge.armed)throw Error('Robot control is no longer enabled.');
+  if(this.closed.has(a.lease_id))throw Error('This control gesture has ended. Release and start again.');
   this.validateDrive();if(this.lease&&this.lease.id!==a.lease_id)throw Error('Another dashboard control is active.');
-  if(!this.lease)this.lease={id:a.lease_id,timer:null};const lease=this.lease;this.cancel(lease.timer);lease.timer=this.schedule(()=>{this.release(lease.id).catch(()=>{});},350);
+  if(!this.lease)this.lease={id:a.lease_id,timer:null};const lease=this.lease;this.cancel(lease.timer);lease.timer=null;const revision=lease.revision=(lease.revision||0)+1;
   // A short deadline on the brain stops these motors even if the page or server disappears.
-  const motors=differentialDrive(a.x,a.y,a.speed,this.bridge.drive);
-  try{this.recording=true;const result=await this.bridge.execute({action:'motors',motors,duration_ms:400},{dashboard:true});this.recording=false;this.trackMotion(motors);return {accepted:true,motors,result};}catch(error){this.recording=false;if(!this.bridge.armed||!this.bridge.ready)this.release(lease.id).catch(()=>{});throw error;}
+  const direction=cardinalVector(a.x,a.y),motors=differentialDrive(direction.x,direction.y,50,this.bridge.drive);
+  try{this.recording=true;const result=await this.bridge.execute({action:'motors',motors,duration_ms:400},{dashboard:true,guard:()=>this.lease===lease&&!this.closed.has(lease.id)});this.recording=false;if(this.lease===lease&&!this.closed.has(lease.id)){this.trackMotion(motors);lease.timer=this.schedule(()=>{if(this.lease===lease&&lease.revision===revision)this.release(lease.id).catch(()=>{});},350);}return {accepted:true,motors,result};}catch(error){this.recording=false;if(!this.bridge.armed||!this.bridge.ready)this.release(lease.id).catch(()=>{});throw error;}
  }
  async release(id){
   this.closeLease(id);if(!this.lease||this.lease.id!==id)return {released:true,stale:true};
