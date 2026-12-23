@@ -11,7 +11,9 @@
     "check:mcp": "node check-remote.mjs",
     "build:dash": "node scripts/build-dashboard.mjs",
     "build:scan": "node scripts/build-object-capture.mjs",
-    "prestart": "npm run build:dash"
+    "prestart": "npm run build:dash",
+    "setup:alignment": "node scripts/setup-alignment.mjs",
+    "test:alignment": "node scripts/check-alignment.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.25.0",

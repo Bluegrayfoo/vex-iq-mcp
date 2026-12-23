@@ -30,3 +30,7 @@ public/dash/scene3d.bundle.js
 
 native/**/xcuserdata/
 native/**/DerivedData/
+.venv-registration/
+registration-jobs/
+
+.scan-registration-token

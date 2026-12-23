@@ -9,12 +9,16 @@
 /* Begin PBXBuildFile section */
 		A00000000000000000000010 /* RhoScan.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000005 /* RhoScan.swift */; };
 A00000000000000000000021 = {isa = PBXBuildFile; fileRef = A00000000000000000000020; };
+A00000000000000000000031 = {isa = PBXBuildFile; fileRef = A00000000000000000000030; };
+A00000000000000000000041 = {isa = PBXBuildFile; fileRef = A00000000000000000000040; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
 		A00000000000000000000005 /* RhoScan.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RhoScan.swift; sourceTree = "<group>"; };
 		A00000000000000000000006 /* RhoScan.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; path = RhoScan.app; sourceTree = BUILT_PRODUCTS_DIR; };
 A00000000000000000000020 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeshArchive.swift; sourceTree = "<group>"; };
+A00000000000000000000030 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RescanClient.swift; sourceTree = "<group>"; };
+A00000000000000000000040 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReferenceImporter.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXGroup section */
@@ -23,6 +27,8 @@ A00000000000000000000020 = {isa = PBXFileReference; lastKnownFileType = sourceco
 			children = (
 				A00000000000000000000005 /* RhoScan.swift */,
  A00000000000000000000020,
+ A00000000000000000000030,
+ A00000000000000000000040,
 				A00000000000000000000003 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -85,6 +91,8 @@ A00000000000000000000020 = {isa = PBXFileReference; lastKnownFileType = sourceco
 			files = (
 				A00000000000000000000010 /* RhoScan.swift in Sources */,
  A00000000000000000000021,
+ A00000000000000000000031,
+ A00000000000000000000041,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

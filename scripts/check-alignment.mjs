@@ -1,0 +1,2 @@
+import {execFileSync} from 'node:child_process';import os from 'node:os';import path from 'node:path';
+execFileSync(path.resolve('.venv-registration/bin/python'),['registration/check_alignment.py'],{stdio:'inherit',env:{...process.env,DYLD_FALLBACK_LIBRARY_PATH:[process.env.DYLD_FALLBACK_LIBRARY_PATH,path.join(os.homedir(),'homebrew/opt/libusb/lib'),'/opt/homebrew/opt/libusb/lib','/usr/local/opt/libusb/lib'].filter(Boolean).join(':'),OMP_NUM_THREADS:'4'}});
