@@ -11,3 +11,19 @@ export function waitForCameraFrame(video,{previousTime=-1,timeoutMs=1500,schedul
   else timer=schedule(check,timeoutMs);
  });
 }
+// The robot's iPhone is mounted upright. Safari can expose a landscape sensor
+// buffer even in this mount; normalize the pixels before JPEG encoding so every
+// consumer (MCP, /cam, dashboard and photogrammetry) receives the same orientation.
+export function cameraFrameGeometry(video,{maxWidth=640,maxHeight=480,uprightPhone=false}={}){
+ const rotated=uprightPhone&&video.videoWidth>video.videoHeight;
+ const sourceWidth=rotated?video.videoHeight:video.videoWidth,sourceHeight=rotated?video.videoWidth:video.videoHeight;
+ const scale=Math.min(maxWidth/sourceWidth,maxHeight/sourceHeight,1);
+ return {width:Math.max(1,Math.round(sourceWidth*scale)),height:Math.max(1,Math.round(sourceHeight*scale)),rotation_deg:rotated?-90:0};
+}
+export function drawCameraFrame(canvas,video,options={}){
+ const geometry=cameraFrameGeometry(video,options);canvas.width=geometry.width;canvas.height=geometry.height;
+ const ctx=canvas.getContext('2d');ctx.save();
+ if(geometry.rotation_deg){ctx.translate(0,canvas.height);ctx.rotate(-Math.PI/2);ctx.drawImage(video,0,0,canvas.height,canvas.width);}
+ else ctx.drawImage(video,0,0,canvas.width,canvas.height);
+ ctx.restore();return geometry;
+}
