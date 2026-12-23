@@ -34,7 +34,7 @@ test('MCP HTTP transport discovers tools, reads sensors and enforces emergency s
   client=new Client({name:'test',version:'1.0.0'});
   await client.connect(new StreamableHTTPClientTransport(new URL('http://localhost:5191'+info.mcpPath)));
   const list=await client.listTools();assert.ok(list.tools.length>=50);assert.ok(!list.tools.some(t=>/arm|download|execute/i.test(t.name)));
-  for(const name of ['get_camera_frame','speak','play_tone_sequence','play_note','play_midi_file','display_text','set_expression','drive_distance','get_odometry','set_collision_guard','phone_status','get_house_map','add_house_map_photos','reconstruct_house_map','add_house_map_line','move_house_map_object'])assert.ok(list.tools.some(t=>t.name===name),name);
+  for(const name of ['get_camera_frame','speak','say_help','play_tone_sequence','play_note','play_midi_file','display_text','set_expression','drive_distance','get_odometry','set_collision_guard','phone_status','get_house_map','add_house_map_photos','reconstruct_house_map','add_house_map_line','move_house_map_object'])assert.ok(list.tools.some(t=>t.name===name),name);
   const wall=await client.callTool({name:'add_house_map_line',arguments:{x1_mm:0,y1_mm:0,x2_mm:1200,y2_mm:0}});assert.ok(!wall.isError);const house=await client.callTool({name:'get_house_map',arguments:{}});assert.equal(JSON.parse(house.content[0].text).items.length,1);assert.equal((await fetch('http://localhost:5191/api/house-map')).status,404);
   assert.equal((await fetch('http://localhost:5191/iphonex')).status,200);
   assert.equal((await fetch('http://localhost:5191/phone/../app.js')).status,404);
@@ -49,6 +49,7 @@ test('MCP HTTP transport discovers tools, reads sensors and enforces emergency s
   const phoneActions=[];phone.on('message',d=>{const m=JSON.parse(d);if(!m.id)return;phoneActions.push(m);phone.send(JSON.stringify({id:m.id,result:m.action==='get_camera_frame'?{data:'/9j/test',mimeType:'image/jpeg',captured_at:Date.now(),width:640,height:480}:{expression:m.args.expression||'neutral'}}));});
   try {
    const image=await client.callTool({name:'get_camera_frame',arguments:{}});assert.equal(image.content[0].type,'image');assert.equal(image.content[0].mimeType,'image/jpeg');
+   const help=await client.callTool({name:'say_help',arguments:{}});assert.ok(!help.isError);assert.ok(phoneActions.some(m=>m.action==='speak'&&m.args.text==='Help help help help.'));
    const expression=await client.callTool({name:'set_expression',arguments:{expression:'love'}});assert.equal(JSON.parse(expression.content[0].text).expression,'love');
    const tones=await client.callTool({name:'play_tone_sequence',arguments:{target:'phone',tones:[{frequency_hz:523.25,duration_ms:120},{frequency_hz:0,duration_ms:60},{frequency_hz:659.25,duration_ms:120}],waveform:'triangle'}});assert.ok(!tones.isError);
    const midi=await client.callTool({name:'play_midi_file',arguments:{file_id:uploaded.body.file_id}});assert.ok(!midi.isError);assert.equal(JSON.parse(midi.content[0].text).note_count,1);assert.ok(phoneActions.some(m=>m.action==='play_midi_events'));

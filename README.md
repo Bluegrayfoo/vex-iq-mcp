@@ -43,6 +43,8 @@ Open **http://localhost:5180/dash** for the compact beige dashboard: camera, liv
 
 The center house saves the stationary robot's estimated pose on its first press. It becomes a return-home button. Returning requires calibrated inertial, drivetrain motor assignments and measured geometry. It turns, drives straight and turns to the saved heading; it does not plan a route around obstacles. Odometry drifts with slip, so keep the route clear and reset home after moving the robot manually. A robot session restart or coordinate-origin change invalidates home.
 
+`say_help` speaks “Help help help help.” through the paired phone with no parameters; enable the phone speaker first. It is also available as a `run_sequence` action.
+
 Settings, individual devices, face/voice controls and detailed telemetry are in panels behind the small settings button. The Bluetooth gateway may stay in an existing setup tab; do not close that owning tab during control. To pair directly from the dashboard, close the old setup tab first. Notifications slide down from the top; faults remain until dismissed, while ordinary updates disappear after a few seconds.
 
 ### Real photogrammetry
