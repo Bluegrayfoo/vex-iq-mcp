@@ -24,6 +24,7 @@ test('MCP HTTP transport discovers tools, reads sensors and enforces emergency s
   assert.equal((await fetch('http://localhost:5191/api/status')).status,404);
   assert.equal((await fetch(base+'/dash')).status,200);assert.equal((await fetch('http://localhost:5191/dash')).status,404);assert.equal((await local('dash/drive',{lease_id:'00000000-0000-4000-8000-000000000001',x:0,y:-1})).status,400);
   assert.equal((await fetch('http://localhost:5191/mcp/wrong')).status,404);
+  const stream=await fetch(base+'/api/dash/position-stream');assert.match(stream.headers.get('content-type'),/text\/event-stream/);const reader=stream.body.getReader();const first=await reader.read();assert.match(new TextDecoder().decode(first.value),/data: null/);await reader.cancel();
   const config=['motor','pneumatic','motor',...Array(9).fill('none')];
   assert.equal((await local('config',{config})).status,200);
   assert.equal((await local('drivetrain',{left:[{port:1,reversed:false}],right:[{port:3,reversed:true}]})).status,200);const info=(await local('status')).body;let armed=false,turnId=0,runtime='cpp',downloads=0;
@@ -34,7 +35,7 @@ test('MCP HTTP transport discovers tools, reads sensors and enforces emergency s
   client=new Client({name:'test',version:'1.0.0'});
   await client.connect(new StreamableHTTPClientTransport(new URL('http://localhost:5191'+info.mcpPath)));
   const list=await client.listTools();assert.ok(list.tools.length>=50);assert.ok(!list.tools.some(t=>/arm|download|execute/i.test(t.name)));
-  for(const name of ['get_camera_frame','speak','say_help','play_tone_sequence','play_note','play_midi_file','display_text','set_expression','drive_distance','get_odometry','set_collision_guard','phone_status','get_house_map','add_house_map_photos','reconstruct_house_map','add_house_map_line','move_house_map_object'])assert.ok(list.tools.some(t=>t.name===name),name);
+  for(const name of ['get_camera_frame','speak','say_help','play_tone_sequence','play_note','play_midi_file','display_text','set_expression','drive_distance','get_odometry','set_collision_guard','phone_status','get_house_map','read_position','set_position','add_house_map_photos','reconstruct_house_map','add_house_map_line','move_house_map_object'])assert.ok(list.tools.some(t=>t.name===name),name);
   const wall=await client.callTool({name:'add_house_map_line',arguments:{x1_mm:0,y1_mm:0,x2_mm:1200,y2_mm:0}});assert.ok(!wall.isError);const house=await client.callTool({name:'get_house_map',arguments:{}});assert.equal(JSON.parse(house.content[0].text).items.length,1);assert.equal((await fetch('http://localhost:5191/api/house-map')).status,404);
   assert.equal((await fetch('http://localhost:5191/iphonex')).status,200);
   assert.equal((await fetch('http://localhost:5191/phone/../app.js')).status,404);

@@ -51,6 +51,7 @@ const dashboard=new Dashboard(bridge,motion,phone);
 const scanSite=process.env.STATE_DIR?null:startScanSite(root,Number(process.env.SCAN_PORT||5182));
 const houseMap=new HouseMap(path.join(stateDir,'house-map-data'),root);
 const mapPosition=new MapPosition(bridge);houseMap.positionTracker=mapPosition;mapPosition.restore(houseMap.data.floorplan?.position_marker);
+bridge.onSnapshot=snapshot=>{mapPosition.advance();mapPosition.ingest(snapshot);};
 bridge.externalSteps=Object.fromEntries(Object.entries({...phoneSchemas,...motionSchemas,...mediaSchemas}).filter(([name])=>!['listen','get_camera_frame'].includes(name)).map(([name,schema])=>[name,z.object({action:z.literal(name),...schema})]));
 bridge.externalExecute=step=>mediaSchemas[step.action]?mediaAction(step.action,step):step.action==='stop_audio'?stopAudioTargets(phone,brainTones,step):step.action==='play_tone_sequence'&&step.target==='brain'?brainTones.run(step):motionSchemas[step.action]?motion.run(step):phone.command(step.action,step.action==='play_tone_sequence'?{...step,tones:normalizedTones(step),waveform:step.waveform??'sine',volume:step.volume??.5}:step);
 bridge.validateExternal=step=>{if(step.action==='play_note')phoneNote(step);if(step.action==='play_tone_sequence'&&step.target==='brain')brainTonePlan(step);};
@@ -98,6 +99,8 @@ ui.post('/api/house-map/floorplan',express.raw({type:'image/png',limit:'25mb'}),
 ui.patch('/api/house-map/floorplan',route(req=>houseMap.describeFloorplan(req.body)));
 ui.post('/api/house-map/position',route(async req=>{if(dashboard.lease||bridge.sequence?.status==='running')throw Error('Release movement before placing Rho.');if(bridge.ready&&!bridge.pending.size)await bridge.execute({action:'read'});return houseMap.placePosition(req.body);}));
 ui.delete('/api/house-map/position',route(()=>houseMap.clearPosition()));
+ui.patch('/api/house-map/position',route(req=>houseMap.setPosition(req.body)));
+ui.get('/api/dash/position-stream',(req,res)=>{res.set({'Content-Type':'text/event-stream','Cache-Control':'no-cache','Connection':'keep-alive'});res.flushHeaders();const send=()=>{if(!res.destroyed&&res.writableLength<65536)res.write('data: '+JSON.stringify(houseMap.positionState())+'\n\n');};send();const timer=setInterval(send,50);res.on('close',()=>clearInterval(timer));});
 ui.get('/api/house-map/floorplan/image/:id.png',(req,res)=>{try{res.type('image/png').sendFile(houseMap.floorplanPath(req.params.id));}catch(error){res.status(404).json({error:error.message});}});
 ui.post('/api/house-map/scans',route(req=>houseMap.create(req.body.label)));
 ui.post('/api/house-map/scans/:id/photos',express.raw({type:['image/jpeg','image/png','image/heic','image/heif','application/octet-stream'],limit:'25mb'}),route(req=>houseMap.addPhoto(req.params.id,req.body)));

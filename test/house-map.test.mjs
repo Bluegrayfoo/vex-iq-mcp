@@ -1,5 +1,6 @@
 import {zipSync,strToU8} from 'three/addons/libs/fflate.module.js';
 import {test} from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import os from 'node:os';import path from 'node:path';import {EventEmitter} from 'node:events';
+import {MapPosition} from '../map-position.mjs';
 import {HouseMap,photoBytes,photoBase64,reconstructionError} from '../house-map.mjs';
 const jpeg=Buffer.from([255,216,255,...Array(20).fill(0)]);
 function fixture(t,options={}){const dir=fs.mkdtempSync(path.join(os.tmpdir(),'rho-map-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));return new HouseMap(dir,path.resolve('.'),options);}
@@ -37,3 +38,5 @@ test('user no-go zones and corrections persist in the map frame without becoming
 });
 
 test('read_position returns explicit uninitialized state and never invents coordinates',t=>{const map=fixture(t),state=map.readPosition();assert.equal(state.initialized,false);assert.equal(state.units,'meters');assert.equal(state.x_m,null);assert.equal(state.estimate_only,true);map.positionTracker={state:()=>({x_m:1,z_m:2,heading_deg:90,status:'estimated',estimate_only:true}),checkpoint:()=>({})};const placed=map.readPosition();assert.equal(placed.initialized,true);assert.equal(placed.x_m,1);assert.equal(placed.heading_deg,90);});
+
+test('set_position persists the center correction and rejects unscaled maps',t=>{const map=fixture(t);map.positionTracker=new MapPosition({drive:{left:[],right:[]},config:[],latest:{heading_deg:30}});assert.throws(()=>map.setPosition({x_m:1,z_m:2}),/scaled/);map.data.floorplan={meters_per_pixel:.01};const result=map.setPosition({x_m:1,z_m:2,heading_deg:90});assert.equal(result.initialized,true);assert.equal(result.x_m,1);assert.equal(result.z_m,2);assert.equal(result.heading_deg,90);const restored=new HouseMap(map.directory,path.resolve('.'));assert.equal(restored.data.floorplan.position_marker.x_m,1);});

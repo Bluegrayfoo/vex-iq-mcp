@@ -1,17 +1,33 @@
 import {z} from 'zod';
 export const placementSchema=z.object({corner_x_m:z.number().finite().min(-10000).max(10000),corner_z_m:z.number().finite().min(-10000).max(10000),heading_deg:z.number().finite(),length_mm:z.number().positive().max(2000).default(180),width_mm:z.number().positive().max(2000).default(178),speed_mm_s_at_100:z.number().positive().max(5000).default(500)});
+export const setPositionSchema=z.object({x_m:z.number().finite().min(-10000).max(10000),z_m:z.number().finite().min(-10000).max(10000),heading_deg:z.number().finite().optional()});
 const norm=a=>((a%360)+360)%360;
 export {centerFromCorner} from './public/dash/position-math.js';
 import {centerFromCorner} from './public/dash/position-math.js';
 export class MapPosition {
- constructor(bridge,{clock=Date.now}={}){this.bridge=bridge;this.clock=clock;this.marker=null;this.motors=new Map();this.at=clock();this.heading=null;this.offset=null;this.handCount=null;this.snapshotAt=null;this.sensorAt=-Infinity;this.lastSystemMs=null;this.lastManual=null;this.manualAngle=null;this.manualFrameStart=null;this.log=[];this.sessionValid=true;}
+ constructor(bridge,{clock=Date.now}={}){this.bridge=bridge;this.clock=clock;this.marker=null;this.motors=new Map();this.at=clock();this.heading=null;this.offset=null;this.handCount=null;this.snapshotAt=null;this.sensorAt=-Infinity;this.lastSystemMs=null;this.lastManual=null;this.manualAngle=null;this.manualFrameStart=null;this.log=[];this.sessionValid=true;this.motionHistory=[];this.imuAt=null;this.imuRotation=null;this.imuSnapshot=null;}
  signatureKey(){return JSON.stringify([this.bridge.runtimeGeneration,this.bridge.drive,this.bridge.config]);}
- place(input){const a=placementSchema.parse(input);this.clear();this.at=this.clock();this.signature=this.signatureKey();this.marker={...a,...centerFromCorner(a),heading_deg:norm(a.heading_deg),label:'You are here',source:'tap_and_movement_log',status:'estimated',placed_at:new Date(this.at).toISOString(),accelerometer_available:false};this.ingest(this.bridge.latest);return this.state();}
+ place(input){const a=placementSchema.parse(input),snapshot=this.sensorAt>(Date.parse(this.bridge.latest?.received_at)||-Infinity)?{...this.bridge.latest,...this.imuSnapshot}:this.bridge.latest;this.clear();this.at=this.clock();this.signature=this.signatureKey();this.marker={...a,...centerFromCorner(a),heading_deg:norm(a.heading_deg),label:'You are here',source:'tap_and_movement_log',status:'estimated',placed_at:new Date(this.at).toISOString(),accelerometer_available:false};this.ingest(snapshot);return this.state();}
+ set(input){const a=setPositionSchema.parse(input),current=this.state(),heading=a.heading_deg??current?.heading_deg??0,h=heading*Math.PI/180,length=current?.length_mm??180,width=current?.width_mm??178,active=new Map(this.motors);this.place({corner_x_m:a.x_m+Math.cos(h)*length/2000+Math.sin(h)*width/2000,corner_z_m:a.z_m+Math.sin(h)*length/2000-Math.cos(h)*width/2000,heading_deg:heading,length_mm:length,width_mm:width,speed_mm_s_at_100:current?.speed_mm_s_at_100??500});this.marker.x_m=a.x_m;this.marker.z_m=a.z_m;this.motors=active;return this.state();}
  restore(saved){this.clear();if(!saved)return;const tracking=saved.tracking_state||{};this.marker={...saved,status:saved.status==='needs_initial_placement'?'needs_initial_placement':'estimated'};delete this.marker.tracking_state;if(this.marker.status==='needs_initial_placement')this.sessionValid=false;else delete this.marker.reason;this.offset=tracking.offset??null;this.heading=tracking.heading??null;this.handCount=tracking.handCount??null;this.lastSystemMs=tracking.lastSystemMs??null;this.lastManual=tracking.lastManual??null;this.manualAngle=tracking.manualAngle??null;this.manualFrameStart=tracking.manualFrameStart??null;this.signature=this.signatureKey();this.rebaseHeading=this.offset===null;}
- clear(){this.marker=null;this.motors.clear();this.log=[];this.heading=null;this.offset=null;this.handCount=null;this.snapshotAt=null;this.sensorAt=-Infinity;this.lastSystemMs=null;this.lastManual=null;this.manualAngle=null;this.manualFrameStart=null;this.sessionValid=true;this.at=this.clock();}
+ clear(){this.marker=null;this.motors.clear();this.log=[];this.heading=null;this.offset=null;this.handCount=null;this.snapshotAt=null;this.sensorAt=-Infinity;this.lastSystemMs=null;this.lastManual=null;this.manualAngle=null;this.manualFrameStart=null;this.sessionValid=true;this.at=this.clock();this.motionHistory=[];this.imuAt=null;this.imuRotation=null;this.imuSnapshot=null;}
  checkpoint(){return {offset:this.offset,heading:this.heading,handCount:this.handCount,lastSystemMs:this.lastSystemMs,lastManual:this.lastManual,manualAngle:this.manualAngle,manualFrameStart:this.manualFrameStart};}
+ reconcileHeading(observed,heading,rotation){
+  const previous=this.heading,delta=Number.isFinite(rotation)&&Number.isFinite(this.imuRotation)?rotation-this.imuRotation:((heading-previous+540)%360)-180;
+  if(this.marker&&this.imuAt!==null&&observed>this.imuAt&&previous!==null&&this.offset!==null&&!this.rebaseHeading){
+   const begin=this.imuAt,span=observed-begin,base=previous+this.offset,newHeading=heading+this.offset,remaining=[];
+   for(const item of this.motionHistory){
+    if(item.end<=begin)continue;
+    const end=Math.min(item.end,observed),start=Math.max(item.start,begin),fraction=Math.max(0,(end-start)/(item.end-item.start));
+    if(fraction){const distance=item.distance*fraction,a=(base+delta*(start-begin)/span)*Math.PI/180,b=(base+delta*(end-begin)/span)*Math.PI/180,d=b-a;const dx=Math.abs(d)<1e-8?distance*Math.cos(a):distance*(Math.sin(b)-Math.sin(a))/d,dz=Math.abs(d)<1e-8?distance*Math.sin(a):distance*(Math.cos(a)-Math.cos(b))/d;this.marker.x_m+=dx-item.dx*fraction;this.marker.z_m+=dz-item.dz*fraction;}
+    if(item.end>observed){const part=(item.end-Math.max(item.start,observed))/(item.end-item.start),distance=item.distance*part,h=newHeading*Math.PI/180,dx=distance*Math.cos(h),dz=distance*Math.sin(h);this.marker.x_m+=dx-item.dx*part;this.marker.z_m+=dz-item.dz*part;remaining.push({...item,start:Math.max(item.start,observed),distance,dx,dz});}
+   }
+   this.motionHistory=remaining;
+  }else if(this.rebaseHeading)this.motionHistory=[];
+  this.imuAt=observed;this.imuRotation=Number.isFinite(rotation)?rotation:null;
+ }
  ingest(snapshot){
-  if(!snapshot||snapshot.received_at&&snapshot.received_at===this.snapshotAt)return;const observed=snapshot.received_at?Date.parse(snapshot.received_at):this.clock();if(!Number.isFinite(observed)||observed<this.sensorAt)return;this.sensorAt=observed;this.snapshotAt=snapshot.received_at;
+  if(!snapshot||snapshot.received_at&&snapshot.received_at===this.snapshotAt)return;const observed=snapshot.received_at?Date.parse(snapshot.received_at):this.clock();if(!Number.isFinite(observed)||observed<this.sensorAt)return;this.sensorAt=observed;this.snapshotAt=snapshot.received_at;this.imuSnapshot={...this.imuSnapshot,...snapshot,received_at:new Date(observed).toISOString()};
   const system=snapshot.brain_time_ms;
   if(Number.isFinite(system)){
    const wrapped=this.lastSystemMs>4294900000&&system<60000;
@@ -19,7 +35,7 @@ export class MapPosition {
    this.lastSystemMs=system;
   }
   if(Number.isFinite(snapshot.manual_frame_start_ms)&&snapshot.manual_frame_start_ms!==this.manualFrameStart){this.manualFrameStart=snapshot.manual_frame_start_ms;this.rebaseHeading=true;this.lastManual=null;this.manualAngle=null;}
-  if(Number.isFinite(snapshot.heading_deg)){this.heading=snapshot.heading_deg;if(this.marker&&(this.offset===null||this.rebaseHeading)){this.offset=norm(this.marker.heading_deg-this.heading);this.rebaseHeading=false;}}
+  if(Number.isFinite(snapshot.heading_deg)){this.reconcileHeading(observed,snapshot.heading_deg,snapshot.inertial?.rotation_deg??snapshot.rotation_deg);this.heading=snapshot.heading_deg;if(this.marker&&(this.offset===null||this.rebaseHeading)){this.offset=norm(this.marker.heading_deg-this.heading);this.rebaseHeading=false;}}
   const count=snapshot.inertial?.manual_motion_count??snapshot.manual_motion_count;
   if(Number.isFinite(count)){
    if(this.marker)this.marker.accelerometer_available=true;
@@ -38,7 +54,7 @@ export class MapPosition {
   const drive=this.bridge.drive||{left:[],right:[]};const sides=side=>side.length?side.reduce((total,m)=>total+(this.motors.get(m.port)?.speed||0)*(m.reversed?-1:1),0)/side.length:0;
   while(this.at<now){if(!this.motors.size){this.at=now;break;}let end=Math.min(now,this.at+100);for(const motor of this.motors.values())if(motor.end>this.at)end=Math.min(end,motor.end);for(const [port,motor] of this.motors)if(motor.end<=this.at)this.motors.delete(port);
    const speed=(sides(drive.left)+sides(drive.right))/200*this.marker.speed_mm_s_at_100/1000,dt=(end-this.at)/1000;
-   if(speed){const h=(this.heading!==null&&this.offset!==null?this.heading+this.offset:this.marker.heading_deg)*Math.PI/180;this.marker.x_m+=Math.cos(h)*speed*dt;this.marker.z_m+=Math.sin(h)*speed*dt;}
+   if(speed){const h=(this.heading!==null&&this.offset!==null?this.heading+this.offset:this.marker.heading_deg)*Math.PI/180;const distance=speed*dt,dx=Math.cos(h)*distance,dz=Math.sin(h)*distance;this.marker.x_m+=dx;this.marker.z_m+=dz;this.motionHistory.push({start:this.at,end,distance,dx,dz});if(this.motionHistory.length>2000)this.motionHistory.shift();}
    this.at=end;
   }
  }
