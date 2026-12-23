@@ -1,3 +1,4 @@
+import {NoGoGuard} from './no-go.mjs';
 import {startScanSite} from './scan-site.mjs';
 import express from 'express';
 import {WebSocketServer} from 'ws';
@@ -51,9 +52,13 @@ const dashboard=new Dashboard(bridge,motion,phone);
 const scanSite=process.env.STATE_DIR?null:startScanSite(root,Number(process.env.SCAN_PORT||5182));
 const houseMap=new HouseMap(path.join(stateDir,'house-map-data'),root);
 const mapPosition=new MapPosition(bridge);houseMap.positionTracker=mapPosition;mapPosition.restore(houseMap.data.floorplan?.position_marker);
+const noGo=new NoGoGuard(houseMap,mapPosition,bridge,motion);bridge.beforeMotion=c=>noGo.check(c);bridge.validateSequence=steps=>noGo.sequence(steps);
+for(const runner of [bridge.python,bridge.native]){const start=runner.start.bind(runner);runner.start=(...args)=>{noGo.code();return start(...args);};}
 bridge.onSnapshot=snapshot=>{mapPosition.advance();mapPosition.ingest(snapshot);};
+motion.beforeWheelMove=(left,right)=>{if(noGo.zones.length)noGo.wheels(noGo.pose(),left/1000,right/1000);};
+motion.beginMapTravel=before=>{const start=mapPosition.state(),origin=before.odometry;if(!start||!origin)return;const angle=(start.heading_deg-origin.heading_deg)*Math.PI/180,c=Math.cos(angle),s=Math.sin(angle);return snapshot=>{const od=snapshot.odometry;if(!od||!mapPosition.marker)return;const dx=(od.x_mm-origin.x_mm)/1000,dz=(od.y_mm-origin.y_mm)/1000;mapPosition.marker.x_m=start.x_m+c*dx-s*dz;mapPosition.marker.z_m=start.z_m+s*dx+c*dz;};};
 bridge.externalSteps=Object.fromEntries(Object.entries({...phoneSchemas,...motionSchemas,...mediaSchemas}).filter(([name])=>!['listen','get_camera_frame'].includes(name)).map(([name,schema])=>[name,z.object({action:z.literal(name),...schema})]));
-bridge.externalExecute=step=>mediaSchemas[step.action]?mediaAction(step.action,step):step.action==='stop_audio'?stopAudioTargets(phone,brainTones,step):step.action==='play_tone_sequence'&&step.target==='brain'?brainTones.run(step):motionSchemas[step.action]?motion.run(step):phone.command(step.action,step.action==='play_tone_sequence'?{...step,tones:normalizedTones(step),waveform:step.waveform??'sine',volume:step.volume??.5}:step);
+bridge.externalExecute=step=>{noGo.check(step);return mediaSchemas[step.action]?mediaAction(step.action,step):step.action==='stop_audio'?stopAudioTargets(phone,brainTones,step):step.action==='play_tone_sequence'&&step.target==='brain'?brainTones.run(step):motionSchemas[step.action]?motion.run(step):phone.command(step.action,step.action==='play_tone_sequence'?{...step,tones:normalizedTones(step),waveform:step.waveform??'sine',volume:step.volume??.5}:step);};
 bridge.validateExternal=step=>{if(step.action==='play_note')phoneNote(step);if(step.action==='play_tone_sequence'&&step.target==='brain')brainTonePlan(step);};
 const record=bridge.record.bind(bridge);bridge.record=event=>{record(event);phone.notify(event);mapPosition.event(event);};
 const ui=express();ui.disable('x-powered-by');

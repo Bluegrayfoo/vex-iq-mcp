@@ -80,6 +80,13 @@ test('MCP HTTP transport discovers tools, reads sensors and enforces emergency s
   r=await client.callTool({name:'run_python_code',arguments:{code:'40+2',mode:'eval'}});assert.ok(!r.isError);
   for(let i=0;i<30;i++){r=await client.callTool({name:'python_status',arguments:{}});if(JSON.parse(r.content[0].text).job?.status==='completed')break;await new Promise(resolve=>setTimeout(resolve,10));}
   assert.equal(JSON.parse(r.content[0].text).job.result,'42');assert.equal(downloads,1,'a snippet must not download a program');
+  const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aA1cAAAAASUVORK5CYII=','base64');
+  assert.equal((await fetch(base+'/api/house-map/floorplan',{method:'POST',headers:{'Content-Type':'image/png'},body:png})).status,200);
+  const plan=await fetch(base+'/api/house-map/floorplan',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({scale_source:'lidar_scan',meters_per_pixel:.01,metric_origin_px:{x:0,y:0},no_go_zones:[{id:'test-zone',label:'Test exclusion',polygon_m:[[1,-1],[2,-1],[2,1],[1,1]],source:'user_annotation'}]})});assert.equal(plan.status,200);
+  r=await client.callTool({name:'set_position',arguments:{x_m:0,z_m:0,heading_deg:0}});assert.ok(!r.isError);
+  r=await client.callTool({name:'run_sequence',arguments:{steps:[{action:'motors',motors:[{port:1,speed:100},{port:3,speed:-100}],duration_ms:5000}]}});assert.equal(r.isError,true);assert.match(r.content[0].text,/no-go zone/);
+  r=await client.callTool({name:'run_python_code',arguments:{code:'40+2',mode:'eval'}});assert.equal(r.isError,true);assert.match(r.content[0].text,/Unrestricted code/);
+
 
  }finally{
   await client?.close();ws?.close();child.kill('SIGTERM');await new Promise(resolve=>{if(child.exitCode!==null)resolve();else child.once('exit',resolve);});await rm(stateDir,{recursive:true,force:true});
