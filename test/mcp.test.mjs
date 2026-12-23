@@ -22,6 +22,7 @@ test('MCP HTTP transport discovers tools, reads sensors and enforces emergency s
   assert.match(output,/MCP listener/,'test server started');
   assert.equal((await fetch(base,{headers:{Origin:'https://untrusted.example'}})).status,403);
   assert.equal((await fetch('http://localhost:5191/api/status')).status,404);
+  assert.equal((await fetch(base+'/dash')).status,200);assert.equal((await fetch('http://localhost:5191/dash')).status,404);assert.equal((await local('dash/drive',{lease_id:'00000000-0000-4000-8000-000000000001',x:0,y:-1})).status,400);
   assert.equal((await fetch('http://localhost:5191/mcp/wrong')).status,404);
   const config=['motor','pneumatic','motor',...Array(9).fill('none')];
   assert.equal((await local('config',{config})).status,200);
@@ -33,7 +34,8 @@ test('MCP HTTP transport discovers tools, reads sensors and enforces emergency s
   client=new Client({name:'test',version:'1.0.0'});
   await client.connect(new StreamableHTTPClientTransport(new URL('http://localhost:5191'+info.mcpPath)));
   const list=await client.listTools();assert.ok(list.tools.length>=50);assert.ok(!list.tools.some(t=>/arm|download|execute/i.test(t.name)));
-  for(const name of ['get_camera_frame','speak','play_tone_sequence','play_note','play_midi_file','display_text','set_expression','drive_distance','get_odometry','set_collision_guard','phone_status'])assert.ok(list.tools.some(t=>t.name===name),name);
+  for(const name of ['get_camera_frame','speak','play_tone_sequence','play_note','play_midi_file','display_text','set_expression','drive_distance','get_odometry','set_collision_guard','phone_status','get_house_map','add_house_map_photos','reconstruct_house_map','add_house_map_line','move_house_map_object'])assert.ok(list.tools.some(t=>t.name===name),name);
+  const wall=await client.callTool({name:'add_house_map_line',arguments:{x1_mm:0,y1_mm:0,x2_mm:1200,y2_mm:0}});assert.ok(!wall.isError);const house=await client.callTool({name:'get_house_map',arguments:{}});assert.equal(JSON.parse(house.content[0].text).items.length,1);assert.equal((await fetch('http://localhost:5191/api/house-map')).status,404);
   assert.equal((await fetch('http://localhost:5191/iphonex')).status,200);
   assert.equal((await fetch('http://localhost:5191/phone/../app.js')).status,404);
   const midiData=Buffer.from(writeMidi({header:{format:0,numTracks:1,ticksPerBeat:480},tracks:[[{deltaTime:0,type:'noteOn',channel:0,noteNumber:60,velocity:100},{deltaTime:480,type:'noteOff',channel:0,noteNumber:60,velocity:0},{deltaTime:0,type:'endOfTrack'}]]})).toString('base64');

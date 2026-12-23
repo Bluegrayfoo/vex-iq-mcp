@@ -1,0 +1,10 @@
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
+import fs from 'node:fs';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+if(process.platform!=='darwin')throw Error('Apple Object Capture requires macOS.');
+const root=path.dirname(path.dirname(fileURLToPath(import.meta.url))),run=promisify(execFile),args=['--package-path',path.join(root,'native/object-capture'),'--scratch-path',path.join(root,'tools/object-capture-build')];
+const built=await run('swift',['build',...args],{timeout:240000,maxBuffer:1000000});process.stdout.write(built.stdout);process.stderr.write(built.stderr);
+const located=await run('swift',['build',...args,'--show-bin-path'],{timeout:30000,maxBuffer:100000});
+const source=path.join(located.stdout.trim(),'rho-object-capture'),target=path.join(root,'tools/rho-object-capture');fs.mkdirSync(path.dirname(target),{recursive:true});fs.copyFileSync(source,target);fs.chmodSync(target,0o755);console.log('Object Capture helper ready.');

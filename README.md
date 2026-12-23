@@ -37,6 +37,22 @@ For the optional C++ resident bridge, select its slot (default 8) and use **Buil
 
 If the VEX toolchain is missing, install VEX's VS Code extension, create an IQ2 C++ project and use its Download Toolchain command. The generated source can also be opened from the site for inspection.
 
+## Rho dashboard
+
+Open **http://localhost:5180/dash** for the compact beige dashboard: camera, live telemetry, 2D/3D house map, and two concentric beige drive rings with pointer feedback. Driving uses 50% maximum motor power; distance from the ring center varies the input. Hold/drag or focus the ring and use WASD/arrow keys. Release, switching tabs, or losing focus brakes. Emergency stop remains separate and latches control off. No movement or arming happens merely by opening the dashboard.
+
+The center house saves the stationary robot's estimated pose on its first press. It becomes a return-home button. Returning requires calibrated inertial, drivetrain motor assignments and measured geometry. It turns, drives straight and turns to the saved heading; it does not plan a route around obstacles. Odometry drifts with slip, so keep the route clear and reset home after moving the robot manually. A robot session restart or coordinate-origin change invalidates home.
+
+Settings, individual devices, face/voice controls and detailed telemetry are in panels behind the small settings button. The Bluetooth gateway may stay in an existing setup tab; do not close that owning tab during control. To pair directly from the dashboard, close the old setup tab first. Notifications slide down from the top; faults remain until dismissed, while ordinary updates disappear after a few seconds.
+
+### Real photogrammetry
+
+In **Photos & scans**, create a photo set, upload overlapping JPEG/PNG/HEIC images from multiple viewpoints, then choose **Reconstruct in 3D**. This uses Apple Object Capture on a supported macOS 13+ Mac with the Swift command-line tools. The helper builds on first use, or build it beforehand with `npm run build:scan`. Photos and generated USDZ models stay in the local ignored `house-map-data/` directory. Reconstruction can take minutes and may fail with blurry, reflective, featureless or insufficiently overlapping images. At least three images are required; twenty or more are recommended. A single image is not a 3D scan.
+
+Completed models appear in **3D view**. Select a model and drag its handles; **Objects** offers Move/Rotate/Scale modes and numeric transforms. In 2D, drag a model marker to reposition it. Draw wall lines with two clicks. Position coordinates use millimeters internally; the dashboard shows meters. Verify reconstructed scale against a measured dimension. Maps are visual references and do not automatically provide robot localization or obstacle avoidance.
+
+MCP tools: `add_house_map_photos` (upload or capture a fresh phone frame), `reconstruct_house_map` (start a background job), `get_house_map` (progress and results), `move_house_map_object` (position/rotation/scale), and `add_house_map_line` (wall endpoints and height). Dashboard uploads accept images up to 25 MB; MCP base64 uploads accept up to 512 KiB per photo. Capture from different viewpoints before reconstructing.
+
 ## Connect ChatGPT on the web
 
 ChatGPT needs a remotely reachable HTTPS MCP endpoint; a localhost URL alone does not connect it to this computer. See [OpenAI's connection guide](https://developers.openai.com/plugins/deploy/connect-chatgpt).

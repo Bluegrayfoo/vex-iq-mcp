@@ -8,18 +8,25 @@
     "tunnel": "node tunnel.mjs",
     "test": "node --test test/*.test.mjs",
     "build:firmware": "node build-firmware.mjs",
-    "check:mcp": "node check-remote.mjs"
+    "check:mcp": "node check-remote.mjs",
+    "build:dash": "node scripts/build-dashboard.mjs",
+    "build:scan": "node scripts/build-object-capture.mjs",
+    "prestart": "npm run build:dash"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.25.0",
     "@ngrok/ngrok": "^1.8.1",
     "express": "^5.1.0",
     "midi-file": "^1.2.4",
+    "three": "^0.188.0",
     "ws": "^8.18.0",
     "zod": "^4.6.7"
   },
   "description": "Local Web Bluetooth controls and an HTTPS MCP bridge for VEX IQ 2nd-generation robots",
   "engines": {
     "node": ">=22"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
   }
 }
