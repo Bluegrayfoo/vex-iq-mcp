@@ -25,19 +25,17 @@ export class Dashboard {
   if(!this.lease)this.lease={id:a.lease_id,timer:null};const lease=this.lease;this.cancel(lease.timer);lease.timer=null;const revision=lease.revision=(lease.revision||0)+1;
   // A short deadline on the brain stops these motors even if the page or server disappears.
   const direction=cardinalVector(a.x,a.y),motors=differentialDrive(direction.x,direction.y,50,this.bridge.drive);
-  try{this.recording=true;const result=await this.bridge.execute({action:'motors',motors,duration_ms:400},{dashboard:true,guard:()=>this.lease===lease&&!this.closed.has(lease.id)});this.recording=false;if(this.lease===lease&&!this.closed.has(lease.id)){this.trackMotion(motors);lease.timer=this.schedule(()=>{if(this.lease===lease&&lease.revision===revision)this.release(lease.id).catch(()=>{});},350);}return {accepted:true,motors,result};}catch(error){this.recording=false;if(!this.bridge.armed||!this.bridge.ready)this.release(lease.id).catch(()=>{});throw error;}
+  try{this.recording=true;const result=await this.bridge.execute({action:'motors',motors,duration_ms:1000},{dashboard:true,guard:()=>this.lease===lease&&!this.closed.has(lease.id)});this.recording=false;if(this.lease===lease&&!this.closed.has(lease.id)){this.trackMotion(motors);lease.timer=this.schedule(()=>{if(this.lease===lease&&lease.revision===revision)this.release(lease.id).catch(()=>{});},350);}return {accepted:true,motors,result};}catch(error){this.recording=false;if(!this.bridge.armed||!this.bridge.ready)this.release(lease.id).catch(()=>{});throw error;}
  }
  async release(id){
   this.closeLease(id);if(!this.lease||this.lease.id!==id)return {released:true,stale:true};
   const lease=this.lease;this.cancel(lease.timer);this.lease=null;
   if(!this.bridge.ready||!this.bridge.armed)return {released:true,disarmed:true};
-  const deadline=this.clock()+450;
-  while(this.bridge.pending.size&&this.clock()<deadline)await sleep(20);
   // A new gesture may have started while waiting for the previous ACK.
   if(this.lease)return {released:true,superseded:true};
   if(!this.bridge.ready||!this.bridge.armed)return {released:true,disarmed:true};
-  try{this.recording=true;const result=await this.bridge.execute({action:'motors',motors:[...this.bridge.drive.left,...this.bridge.drive.right].map(m=>({port:m.port,speed:0})),duration_ms:null},{dashboard:true});this.recording=false;this.finishMotion();return {released:true,brake_confirmed:true,result};}
-  catch(error){this.recording=false;this.finishMotion();return {released:true,brake_confirmed:false,error:error.message,deadline_ms:400};}
+  try{this.recording=true;const result=await this.bridge.execute({action:'motors',motors:[...this.bridge.drive.left,...this.bridge.drive.right].map(m=>({port:m.port,speed:0})),duration_ms:null},{dashboard:true,priority:true});this.recording=false;this.finishMotion();return {released:true,brake_confirmed:true,result};}
+  catch(error){this.recording=false;this.finishMotion();return {released:true,brake_confirmed:false,error:error.message,deadline_ms:1000};}
  }
  finishMotion(now=this.clock()){
   const a=this.activeMotion;if(!a)return;this.activeMotion=null;
@@ -45,8 +43,8 @@ export class Dashboard {
   if(this.home&&duration>0&&a.motors.some(m=>m.speed))this.path.push({action:'motors',motors:a.motors,duration_ms:duration});
  }
  trackMotion(motors){if(!this.validHome())return;const now=this.clock(),a=this.activeMotion;
-  if(a&&now<=a.deadline&&JSON.stringify(a.motors)===JSON.stringify(motors)){a.deadline=now+400;return;}
-  this.finishMotion(now);this.activeMotion={motors:structuredClone(motors),started:now,deadline:now+400};
+  if(a&&now<=a.deadline&&JSON.stringify(a.motors)===JSON.stringify(motors)){a.deadline=now+1000;return;}
+  this.finishMotion(now);this.activeMotion={motors:structuredClone(motors),started:now,deadline:now+1000};
  }
  async setHome(){
   if(this.lease||this.bridge.sequence?.status==='running')throw Error('Release movement and wait for the robot to stop before setting home.');
