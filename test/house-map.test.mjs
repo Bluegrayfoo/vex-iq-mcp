@@ -10,3 +10,18 @@ test('reconstruction only registers a model after the engine produces output, re
 test('CoreOC 6 gives capture guidance without pretending its exact cause is known',()=>{const message=reconstructionError('The operation couldn’t be completed. (CoreOC.PhotogrammetrySession.Error error 6.)',5);assert.match(message,/5-photo/);assert.match(message,/20–40/);assert.match(message,/exact cause was not reported/);assert.equal(reconstructionError('Disk full',5),'Disk full');});
 
 test('USDZ import validates archives, persists a model, and puts its transform at centered origin',t=>{const map=fixture(t),bytes=Buffer.from(zipSync({'house.usda':strToU8('#usda 1.0\ndef Xform "House" {}')}));const item=map.importModel(bytes,'House');assert.equal(item.source,'import');assert.equal(item.origin,'center_floor');assert.deepEqual(item.transform,{x_mm:0,y_mm:0,z_mm:0,rotation_deg:0,scale:1});assert.deepEqual(fs.readFileSync(map.modelPath(item.id)),bytes);assert.throws(()=>map.importModel(Buffer.from('invalid model')),/USDZ/);assert.throws(()=>map.importModel(Buffer.from(zipSync({'notes.txt':strToU8('not a model')}))),/no USD/);});
+
+test('reference floor plan persists without modifying models or pretending it has metric alignment',t=>{
+ const map=fixture(t);const model=map.importModel(Buffer.from(zipSync({'house.usda':strToU8('#usda 1.0\ndef Xform "House" {}')})),'Original scan');
+ const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aA1cAAAAASUVORK5CYII=','base64');
+ const before=map.state().items;const plan=map.setFloorplan(png);map.describeFloorplan({rooms:[{name:'Living room',approximate_dimensions:'15 ft 9 in × 15 ft 6 in'}],approximate_area_sqft:1800});
+ assert.equal(plan.width_px,1);assert.equal(plan.calibrated,false);assert.equal(plan.registered_to_robot,false);assert.deepEqual(map.state().items,before);assert.equal(map.modelPath(model.id).endsWith('model.usdz'),true);assert.deepEqual(fs.readFileSync(map.floorplanPath(plan.id)),png);assert.throws(()=>map.floorplanPath('../escape'));assert.throws(()=>map.floorplanPath('a'.repeat(24)),/not found/);
+ const restored=new HouseMap(map.directory,path.resolve('.'));assert.equal(restored.state().floorplan.rooms[0].name,'Living room');assert.match(restored.state().note,/not derive travel distances/);assert.throws(()=>map.describeFloorplan({rooms:[{name:''}]}));
+ const bad=Buffer.from(png);bad.writeUInt32BE(0,16);assert.throws(()=>map.setFloorplan(bad),/dimensions/);assert.throws(()=>map.setFloorplan(jpeg),/PNG/);
+});
+
+test('LiDAR reference scale requires an explicit image-to-meter transform and never registers robot pose',t=>{
+ const map=fixture(t),png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aA1cAAAAASUVORK5CYII=','base64');map.setFloorplan(png);
+ assert.throws(()=>map.describeFloorplan({scale_source:'lidar_scan'}),/requires/);assert.equal(map.state().floorplan.calibrated,false);
+ const plan=map.describeFloorplan({scale_source:'lidar_scan',meters_per_pixel:.01,metric_origin_px:{x:50,y:80},rooms:[{name:'Bedroom 2',coverage:'partial',bounds_m:[-5.6,-9.6,-2.3,-6.0]}]});assert.equal(plan.calibrated,true);assert.equal(plan.registered_to_robot,false);assert.match(map.state().note,/Robot-coordinate alignment is not set/);
+});
