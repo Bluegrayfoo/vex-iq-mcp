@@ -23,7 +23,7 @@ export function cameraFrameGeometry(video,{maxWidth=640,maxHeight=480,uprightPho
 export function drawCameraFrame(canvas,video,options={}){
  const geometry=cameraFrameGeometry(video,options);canvas.width=geometry.width;canvas.height=geometry.height;
  const ctx=canvas.getContext('2d');ctx.save();
- if(geometry.rotation_deg){ctx.translate(0,canvas.height);ctx.rotate(-Math.PI/2);ctx.drawImage(video,0,0,canvas.height,canvas.width);}
- else ctx.drawImage(video,0,0,canvas.width,canvas.height);
+ if(geometry.rotation_deg){ctx.translate(0,canvas.height);ctx.rotate(-Math.PI/2);ctx.drawImage(video,0,0,video.videoWidth,video.videoHeight,0,0,canvas.height,canvas.width);}
+ else ctx.drawImage(video,0,0,video.videoWidth,video.videoHeight,0,0,canvas.width,canvas.height);
  ctx.restore();return geometry;
 }
