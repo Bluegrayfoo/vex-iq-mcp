@@ -58,7 +58,7 @@ const noGo=new NoGoGuard(houseMap,mapPosition,bridge,motion);bridge.beforeMotion
 for(const runner of [bridge.python,bridge.native]){const start=runner.start.bind(runner);runner.start=(...args)=>{noGo.code();return start(...args);};}
 bridge.onSnapshot=snapshot=>{mapPosition.advance();mapPosition.ingest(snapshot);};
 const visualMotion=new VisualMotion(phone,{root,onObservation:o=>mapPosition.visual(o)});phone.positionTracking=true;
-let measurementAt=0;bridge.afterMotion=async c=>{if(!['motor','motors'].includes(c.action)||(c.action==='motor'?!c.speed:c.motors.every(m=>!m.speed))||Date.now()-measurementAt<500||bridge.pending.size||!bridge.ready)return;measurementAt=Date.now();try{await bridge.execute({action:'read'});}catch{};};
+let measurementAt=0;bridge.afterMotion=async(c,result)=>{if(Array.isArray(result?.encoder_deg))return;if(!['motor','motors'].includes(c.action)||(c.action==='motor'?!c.speed:c.motors.every(m=>!m.speed))||Date.now()-measurementAt<500||bridge.pending.size||!bridge.ready)return;measurementAt=Date.now();try{await bridge.execute({action:'read'});}catch{};};
 motion.beforeWheelMove=(left,right)=>{if(noGo.zones.length)noGo.wheels(noGo.pose(),left/1000,right/1000);};
 
 bridge.externalSteps=Object.fromEntries(Object.entries({...phoneSchemas,...motionSchemas,...mediaSchemas}).filter(([name])=>!['listen','get_camera_frame'].includes(name)).map(([name,schema])=>[name,z.object({action:z.literal(name),...schema})]));

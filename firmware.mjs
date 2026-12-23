@@ -47,10 +47,13 @@ if(Turn.state==IQTurnController::running){bool motorsReady=true;for(int i=0;i<dr
 sampleHandling(t);guard.unlock();wait(20,msec);}return 0;}
 char snap[4096];
 void append(char* buffer,int &used,const char* format,...){if(used>=4095)return;va_list args;va_start(args,format);int n=vsnprintf(buffer+used,4096-used,format,args);va_end(args);if(n>0){used+=n;if(used>4095)used=4095;}}
-void snapshot(long id){int used=0;append(snap,used,"\\036IQMCP {\\"id\\":%ld,\\"ok\\":true,\\"configId\\":\\"${configId(config)}\\",\\"armed\\":%s,\\"battery_pct\\":%u,\\"battery_volts\\":%.2f,\\"heading_deg\\":%.2f,\\"sensors\\":[",id,armed?"true":"false",(unsigned)Brain.Battery.capacity(),Brain.Battery.voltage(),Imu.heading());bool comma=false;
+void snapshot(long id){int used=0;append(snap,used,"\\036IQMCP {\\"id\\":%ld,\\"ok\\":true,\\"configId\\":\\"${configId(config)}\\",\\"telemetry_protocol\\":1,\\"armed\\":%s,\\"battery_pct\\":%u,\\"battery_volts\\":%.2f,\\"heading_deg\\":%.2f,\\"sensors\\":[",id,armed?"true":"false",(unsigned)Brain.Battery.capacity(),Brain.Battery.voltage(),Imu.heading());bool comma=false;
 ${telemetry}
 append(snap,used,"],\\"acceleration_g\\":[%.3f,%.3f,%.3f],\\"manual_motion_count\\":%lu,\\"brain_time_ms\\":%lu,\\"manual_position_m\\":[%.5f,%.5f],\\"manual_frame_heading_deg\\":%.3f,\\"manual_frame_start_ms\\":%lu",Imu.acceleration(axisType::xaxis),Imu.acceleration(axisType::yaxis),Imu.acceleration(axisType::zaxis),manualMotionCount,(unsigned long)timer::system(),ManualPosition.position[0],ManualPosition.position[1],ManualPosition.frameHeading,ManualPosition.frameStart);
 append(snap,used,",\\"inertial\\":{\\"installed\\":%s,\\"calibrating\\":%s,\\"calibrated\\":%s,\\"rotation_deg\\":%.2f,\\"turn\\":{\\"id\\":%ld,\\"status\\":\\"%s\\",\\"target_rotation_deg\\":%.2f,\\"error_deg\\":%.2f,\\"reason\\":\\"%s\\"}}}\\n",Imu.installed()?"true":"false",(imuCalibrating||Imu.isCalibrating())?"true":"false",imuCalibrated?"true":"false",Imu.rotation(),Turn.id,Turn.status(),Turn.target,Turn.error,Turn.reason);printf("%s",snap);}
+void movementSnapshot(long id,bool ok){int used=0;bool comma=false;append(snap,used,"\\036IQMCP {\\"id\\":%ld,\\"ok\\":%s,\\"armed\\":%s,\\"heading_deg\\":%.2f,\\"brain_time_ms\\":%lu,\\"encoder_deg\\":[",id,ok?"true":"false",armed?"true":"false",Imu.heading(),(unsigned long)timer::system());
+${each('motor',p=>`append(snap,used,"%s[${p},%.2f]",comma?",":"",d${p}.position(deg));comma=true;`)}
+append(snap,used,"],\\"acceleration_g\\":[%.3f,%.3f,%.3f]}\\n",Imu.acceleration(axisType::xaxis),Imu.acceleration(axisType::yaxis),Imu.acceleration(axisType::zaxis));printf("%s",snap);}
 int main(){setvbuf(stdout,NULL,_IONBF,0);setvbuf(stdin,NULL,_IONBF,0);halt();showOpenAILogo();thread safety(watchdog);char line[160];
 while(fgets(line,sizeof(line),stdin)){
 // Discard oversized frames rather than executing a truncated command.
@@ -75,7 +78,7 @@ else if(op==10 && (p==0||p==1) && b>=1 && b<=100){int timeout=0,tolerance=0,left
 if(ok){cursor+=used;for(int i=0;i<left+right;i++){used=0;if(sscanf(cursor,"%d %n",&selected[i],&used)!=1||used<=0){ok=false;break;}cursor+=used;if(selected[i]<-12||selected[i]>12||selected[i]==0||!validMotor(abs(selected[i]))){ok=false;break;}for(int j=0;j<i;j++)if(abs(selected[i])==abs(selected[j]))ok=false;}}
 if(ok){stopDrive();driveCount=left+right;driveLeftCount=left;for(int i=0;i<driveCount;i++){drivePorts[i]=selected[i];startMotor(abs(selected[i]),0,0);}Turn.start(id,Imu.rotation(),Imu.heading(),a/100.0,p==1,b,tolerance/100.0,timeout,now());}}
 else ok=false;
-printf("\\036IQMCP {\\"id\\":%ld,\\"ok\\":%s,\\"armed\\":%s,\\"heading_deg\\":%.2f,\\"manual_motion_count\\":%lu,\\"brain_time_ms\\":%lu,\\"manual_position_m\\":[%.5f,%.5f],\\"manual_frame_heading_deg\\":%.3f,\\"manual_frame_start_ms\\":%lu}\\n",id,ok?"true":"false",armed?"true":"false",Imu.heading(),manualMotionCount,(unsigned long)timer::system(),ManualPosition.position[0],ManualPosition.position[1],ManualPosition.frameHeading,ManualPosition.frameStart);guard.unlock();}
+if(op==4||op==9)movementSnapshot(id,ok);else printf("\\036IQMCP {\\"id\\":%ld,\\"ok\\":%s,\\"armed\\":%s,\\"heading_deg\\":%.2f,\\"manual_motion_count\\":%lu,\\"brain_time_ms\\":%lu,\\"manual_position_m\\":[%.5f,%.5f],\\"manual_frame_heading_deg\\":%.3f,\\"manual_frame_start_ms\\":%lu}\\n",id,ok?"true":"false",armed?"true":"false",Imu.heading(),manualMotionCount,(unsigned long)timer::system(),ManualPosition.position[0],ManualPosition.position[1],ManualPosition.frameHeading,ManualPosition.frameStart);guard.unlock();}
 halt();return 0;}
 `;
 }
