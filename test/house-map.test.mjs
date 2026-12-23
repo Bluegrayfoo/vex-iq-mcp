@@ -25,3 +25,13 @@ test('LiDAR reference scale requires an explicit image-to-meter transform and ne
  assert.throws(()=>map.describeFloorplan({scale_source:'lidar_scan'}),/requires/);assert.equal(map.state().floorplan.calibrated,false);
  const plan=map.describeFloorplan({scale_source:'lidar_scan',meters_per_pixel:.01,metric_origin_px:{x:50,y:80},rooms:[{name:'Bedroom 2',coverage:'partial',bounds_m:[-5.6,-9.6,-2.3,-6.0]}]});assert.equal(plan.calibrated,true);assert.equal(plan.registered_to_robot,false);assert.match(map.state().note,/Robot-coordinate alignment is not set/);
 });
+
+test('user no-go zones and corrections persist in the map frame without becoming robot enforcement',t=>{
+ const map=fixture(t),png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aA1cAAAAASUVORK5CYII=','base64');map.setFloorplan(png);
+ const zone={id:'blocked-1',label:'Blocked',polygon_m:[[0,0],[2,0],[2,2],[0,2]],source:'user_annotation'};
+ assert.throws(()=>map.describeFloorplan({no_go_zones:[zone]}),/scaled/);assert.equal(map.state().floorplan.no_go_zones,undefined);
+ map.describeFloorplan({scale_source:'lidar_scan',meters_per_pixel:.01,metric_origin_px:{x:50,y:80},rooms:[{name:'Ensuite'},{name:'Bedroom 1'}]});
+ map.describeFloorplan({no_go_zones:[zone],map_corrections:[{id:'corner',label:'Square corner',kind:'wall',points_m:[[0,0],[1,0],[1,1]]}],removed_room_labels:['Ensuite'],detected_items_visible:false});
+ const state=new HouseMap(map.directory,path.resolve('.')).state();assert.equal(state.floorplan.no_go_zones.length,1);assert.equal(state.floorplan.map_corrections[0].points_m.length,3);assert.deepEqual(state.floorplan.rooms.map(r=>r.name),['Bedroom 1']);assert.equal(state.floorplan.detected_items_visible,false);assert.equal(state.floorplan.no_go_enforcement,'map_only_unregistered');assert.equal(state.floorplan.registered_to_robot,false);assert.equal(state.items.length,0);
+ assert.throws(()=>map.describeFloorplan({no_go_zones:[{...zone,polygon_m:[[0,0],[1,1],[2,2]]}]}),/nonzero area/);assert.equal(map.state().floorplan.no_go_zones[0].polygon_m.length,4);
+});
