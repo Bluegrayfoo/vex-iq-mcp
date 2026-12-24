@@ -338,3 +338,5 @@ The updated C++ bridge includes compact measured encoder positions, heading and 
 Raw `manual_position_m` double integration is excluded from map translation: it can accumulate large stationary drift and is not a valid independent position observation. Accelerometer measurements still flag impacts/handling. Carrying the robot by hand cannot be reliably localized by this wheel-based tracker; it needs a position correction or a metric visual-inertial pose source.
 
 On the dashboard’s House map tab, **Adjust position** provides one-time X/Y offsets in centimeters and a clockwise heading offset in degrees. Positive X is right and positive Y is down on the map. Apply while stopped. Corrections update the saved center used by the marker, `read_position`, and subsequent tracking; they are not repeatedly added to incoming sensor samples.
+
+The dashboard’s **No-go On/Off** switch enables or disables map-based movement checks. It preserves all saved no-go zones and remembers the setting across refreshes and server restarts. The setting applies to subsequent movement validation and unrestricted-code checks.
