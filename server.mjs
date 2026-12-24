@@ -1,3 +1,4 @@
+import {previewAprilSurvey} from './april-survey.mjs';
 import {AprilLandmarks} from './april-landmarks.mjs';
 import {SensorPosition} from './sensor-position.mjs';
 import {VisualMotion} from './visual-motion.mjs';
@@ -100,6 +101,7 @@ ui.post('/api/python/install',route(async req=>{const result=await bridge.python
 ui.post('/api/python/resume',route(()=>bridge.python.resume()));
 ui.post('/api/python/run',route(req=>bridge.python.start(req.body.code,{mode:req.body.mode})));
 ui.get('/api/python/source',(_req,res)=>res.type('text/plain').send(pythonKernel(bridge.config)));
+ui.post('/api/apriltags/survey-preview',route(req=>previewAprilSurvey({stateDir,plan:houseMap.data.floorplan,input:req.body})));
 ui.get('/api/apriltags',route(()=>aprilLandmarks.status()));
 ui.put('/api/apriltags/landmark',route(req=>aprilLandmarks.upsert(req.body)));
 ui.delete('/api/apriltags/landmark/:id',route(req=>{aprilLandmarks.remove(Number(req.params.id));return {ok:true};}));

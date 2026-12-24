@@ -43,13 +43,12 @@ function solve(matrix) {
  return matrix.map(row=>row[8]);
 }
 
-export function landmarkPose(corners,frame,tag,camera) {
- const f=camera.focal_per_width*frame.width;
- if(!Number.isFinite(f)||f<=0||Math.min(...edgeLengths(corners))<14)return null;
- const center=[(frame.width-1)/2,(frame.height-1)/2];
+// Pose in the optical camera frame: +X right, +Y down, +Z forward.
+export function tagInOpticalFrame(corners, {fx,fy,cx,cy}, detectionWidthM) {
+ if(Math.min(fx,fy,detectionWidthM)<=0||Math.min(...edgeLengths(corners))<14)return null;
  const plane=[[-.5,.5],[.5,.5],[.5,-.5],[-.5,-.5]];
  const matrix=plane.flatMap(([x,y],i)=>{
-  const [u,v]=corners[i].map((n,j)=>(n-center[j])/f);
+  const u=(corners[i][0]-cx)/fx, v=(corners[i][1]-cy)/fy;
   return [[x,y,1,0,0,0,-u*x,-u*y,u],[0,0,0,x,y,1,-v*x,-v*y,v]];
  });
  const h=solve(matrix);
@@ -57,7 +56,18 @@ export function landmarkPose(corners,frame,tag,camera) {
  const a=[h[0],h[3],h[6]], b=[h[1],h[4],h[7]], t=[h[2],h[5],1];
  const scale=2/(Math.hypot(...a)+Math.hypot(...b));
  const r1=unit(a), along=dot(b,r1), r2=unit(b.map((v,i)=>v-along*r1[i])), r3=cross(r1,r2);
- const cameraInTag=[r1,r2,r3].map(r=>-dot(r,t)*scale*sizeM(tag));
+ const center=t.map(v=>v*scale*detectionWidthM);
+ if(![...center,...r1,...r2,...r3].every(Number.isFinite))return null;
+ return {center,axes:[r1,r2,r3]};
+}
+
+export function landmarkPose(corners,frame,tag,camera) {
+ const f=camera.focal_per_width*frame.width;
+ if(!Number.isFinite(f))return null;
+ const pose=tagInOpticalFrame(corners,{fx:f,fy:f,cx:(frame.width-1)/2,cy:(frame.height-1)/2},sizeM(tag));
+ if(!pose)return null;
+ const [r1,r2,r3]=pose.axes;
+ const cameraInTag=[r1,r2,r3].map(r=>-dot(r,pose.center));
  // The upright marker's X points to its right as seen by the camera.
  const face=rad(tag.face_deg), normal=[Math.cos(face),Math.sin(face)], right=[Math.sin(face),-Math.cos(face)];
  const [x,,z]=cameraInTag;

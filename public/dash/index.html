@@ -30,6 +30,13 @@
 <h2>AprilTag landmarks</h2>
 <p id="aprilStatus" role="status">Waiting for camera…</p>
 <p id="aprilFix"></p>
+<div class="button-row"><button id="aprilSurveyOpen" class="text-button">Review scan tag coordinates</button>
+<input id="aprilSurveyFile" type="file" accept=".json,application/json" hidden></div>
+<div id="aprilSurveyReview" hidden>
+<p id="aprilSurveySummary"></p>
+<canvas id="aprilSurveyPhoto" aria-label="Survey photo with detected tags outlined"></canvas>
+<div id="aprilSurveyTags" class="button-row"></div>
+</div>
 <form id="aprilLandmarkForm">
 <div class="form-grid">
 <label>Tag ID<input id="aprilId" type="number" min="0" max="2114" step="1" value="0" required></label>

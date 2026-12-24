@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 import SwiftUI
 import simd
 
@@ -11,8 +12,8 @@ import simd
         guard let url=URL(string:server),let host=url.host,(url.scheme=="https" || (url.scheme=="http" && (host.hasSuffix(".local") || host=="localhost" || host.hasPrefix("192.168.") || host.hasPrefix("10.")))) else { throw ScanFailure(message:"Use the Mac’s local scan-site address, for example http://laika.local:5182.") }
         return url.appendingPathComponent(path)
     }
-    private func json(_ path:String,method:String="GET",body:[String:Any]?=nil) async throws -> [String:Any] {
-        var request=URLRequest(url:try endpoint(path));request.httpMethod=method;request.timeoutInterval=30
+    private func json(_ path:String,method:String="GET",body:[String:Any]?=nil,timeout:TimeInterval=30) async throws -> [String:Any] {
+        var request=URLRequest(url:try endpoint(path));request.httpMethod=method;request.timeoutInterval=timeout
         request.setValue("Bearer "+token,forHTTPHeaderField:"Authorization")
         if let body { request.setValue("application/json",forHTTPHeaderField:"Content-Type");request.httpBody=try JSONSerialization.data(withJSONObject:body) }
         let (data,response)=try await URLSession.shared.data(for:request)
@@ -49,6 +50,34 @@ import simd
             }
         }
         throw ScanFailure(message:"Matching timed out. Both scans remain saved separately.")
+    }
+    func exportTagCoordinates(reference:MeshArchive,patch:MeshArchive,transform:simd_float4x4,patternWidth:Double) async throws -> URL {
+        let original=reference.directory.appendingPathComponent("Original.usdz")
+        guard FileManager.default.fileExists(atPath:original.path) else {
+            throw ScanFailure(message:"Load the original reference USDZ, such as House 2.usdz, for this tag survey.")
+        }
+        let fingerprint=try await Task.detached(priority:.utility) {
+            let handle=try FileHandle(forReadingFrom:original)
+            defer { try? handle.close() }
+            var hash=SHA256()
+            while let chunk=try handle.read(upToCount:1024*1024),!chunk.isEmpty { hash.update(data:chunk) }
+            return hash.finalize().map { String(format:"%02x",$0) }.joined()
+        }.value
+        let photo=patch.directory.appendingPathComponent("tag-frame.jpg")
+        let metadata=patch.directory.appendingPathComponent("tag-frame.json")
+        guard let camera=try JSONSerialization.jsonObject(with:Data(contentsOf:metadata)) as? [String:Any] else {
+            throw ScanFailure(message:"Capture a tag photo while scanning the patch.")
+        }
+        var survey=camera
+        survey["version"]=1
+        survey["reference_sha256"]=fingerprint
+        survey["patch_to_reference"]=(0..<4).flatMap { c in (0..<4).map { r in transform[c][r] } }
+        survey["jpeg"]=try Data(contentsOf:photo).base64EncodedString()
+        let coordinates=try await json("api/registration/tag-survey",method:"POST",
+            body:["survey":survey,"pattern_mm":patternWidth],timeout:20)
+        let url=patch.directory.appendingPathComponent("AprilTag-Coordinates.json")
+        try JSONSerialization.data(withJSONObject:coordinates,options:[.prettyPrinted,.sortedKeys]).write(to:url,options:.atomic)
+        return url
     }
     nonisolated static func samples(_ store:MeshArchive) async throws -> URL {
         try await store.flush()

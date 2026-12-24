@@ -43,3 +43,12 @@ The matcher passed a known-transform synthetic fixture and flat-wall ambiguity r
 The normal preview uses darker opaque cyan-green, one level of adaptive surface subdivision, vertex-normal smoothing, physically based material, ambient/directional light and a camera-mounted fill with fixed exposure. ARCamera's orientation-aware view and projection matrices place the viewer at the device's current pose. Preview subdivision rounds the displayed geometry; saved measurements and exports retain their original geometry. It cannot recover unscanned surfaces or close missing coverage.
 
 Incomplete merge directories are marked and skipped during recovery until the combined dataset has been fully written. Original reference and patch directories are unchanged. Updates should not be installed during an active scan; finish or pause first.
+
+### Export tag coordinates from a reference scan
+
+1. Pair the iPad with the Mac scan site in Alignment settings. Install the Mac's detector with `npm run setup:apriltag` if needed.
+2. Choose **Scan tags against USDZ** and load the original reference, such as `House 2.usdz`. Capture the tag surface and a nearby corner or other distinctive surfaces already in the reference.
+3. With good tracking and the tag fully visible, tap **Capture tag photo**. Review the color image and retake it if needed. The capture stores one color image, camera intrinsics, and camera pose in the patch. A new shot replaces the pending shot.
+4. Tap **Pause & Match**, inspect the overlap, enter the full printed nine-cell pattern width, and choose **Use alignment & export tag coordinates**. Share the resulting JSON. It contains tag centers in meters and front normals in the frame of the original USDZ, its fingerprint, and the color photo with detection corners.
+
+After export, the alignment preview places a small camera-textured plane at each detected tag. The rest of the LiDAR mesh keeps its original surface representation. Coordinate export does not require you to merge the patch into the house model.

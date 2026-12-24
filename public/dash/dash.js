@@ -157,3 +157,51 @@ $('aprilCameraForm').onsubmit=event=>{
 $('aprilApply').onclick=()=>run(async()=>{map2d.setPosition(await api('apriltags/localize',{}));await refreshApril();},'Position corrected from AprilTag.');
 window.addEventListener('keydown',event=>{if(event.key==='Escape')map2d.cancelLandmark();});
 setInterval(()=>{if(aprilDialog.open)refreshApril();},500);
+
+$('aprilSurveyOpen').onclick=()=>$('aprilSurveyFile').click();
+$('aprilSurveyFile').onchange=()=>run(async()=>{
+ const input=$('aprilSurveyFile'),file=input.files[0];
+ input.value='';
+ if(!file)return;
+ $('aprilSurveyReview').hidden=true;
+ if(file.size>2500000)throw Error('Choose a tag coordinate JSON export from Rho Scan.');
+ const data=JSON.parse(await file.text());
+ const preview=await api('apriltags/survey-preview',{
+  version:data.version,coordinate_frame:data.coordinate_frame,reference_sha256:data.reference_sha256,tags:data.tags
+ });
+ const canvas=$('aprilSurveyPhoto');
+ canvas.hidden=true;
+ const jpeg=data.photo?.jpeg;
+ if(typeof jpeg==='string'&&jpeg.length<1800000&&/^[A-Za-z0-9+/]+=*$/.test(jpeg)){
+  const bytes=Uint8Array.from(atob(jpeg),c=>c.charCodeAt(0));
+  const bitmap=await createImageBitmap(new Blob([bytes],{type:'image/jpeg'}));
+  try{
+   canvas.width=bitmap.width;canvas.height=bitmap.height;
+   const ctx=canvas.getContext('2d');
+   ctx.drawImage(bitmap,0,0);
+   ctx.strokeStyle='#7df7ae';ctx.fillStyle='#7df7ae';ctx.lineWidth=3;ctx.font='bold 20px system-ui';
+   for(const t of preview.tags){
+    ctx.beginPath();t.corners.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath();ctx.stroke();
+    ctx.fillText('ID '+t.id,t.corners[3][0],t.corners[3][1]-6);
+   }
+   canvas.hidden=false;
+  }finally{bitmap.close();}
+ }
+ $('aprilSurveySummary').textContent='Review the photo and map coordinates, then save the tags you want.';
+ $('aprilSurveyTags').replaceChildren();
+ for(const tag of preview.tags){
+  const button=document.createElement('button');
+  button.className='button small';
+  button.textContent=`Save ID ${tag.id} · ${tag.x_m.toFixed(2)}, ${tag.z_m.toFixed(2)} m · ${Math.round(tag.face_deg)}°`;
+  button.onclick=()=>run(async()=>{
+   const existing=(await api('house-map')).floorplan;
+   if(existing?.id!==preview.floorplan_id)throw Error('The floor plan changed. Review the survey again.');
+   if(existing.april_landmarks?.some(t=>t.id===tag.id)&&!window.confirm(`Replace the saved position of tag ${tag.id}?`))return;
+   const {id,x_m,z_m,face_deg,pattern_mm}=tag;
+   await api('apriltags/landmark',{id,x_m,z_m,face_deg,pattern_mm},'PUT');
+   button.disabled=true;button.textContent=`Saved ID ${id}`;await loadMap();await refreshApril();
+  });
+  $('aprilSurveyTags').append(button);
+ }
+ $('aprilSurveyReview').hidden=false;
+});

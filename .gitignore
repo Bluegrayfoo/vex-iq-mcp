@@ -36,3 +36,5 @@ registration-jobs/
 .scan-registration-token
 
 position-sensing.json
+
+floorplan-scan-alignment.json
