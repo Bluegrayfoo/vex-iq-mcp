@@ -124,9 +124,31 @@ $('aprilLandmarkForm').onsubmit=event=>{
   },'Landmark saved.')))throw Error('Load a scaled house map first.');
  });
 };
+$('aprilTeach').onclick=()=>run(async()=>{
+ if(!$('aprilLandmarkForm').reportValidity())return;
+ const id=aprilNum('aprilId'),pattern_mm=aprilNum('aprilWidth');
+ const settings=await api('apriltags');
+ if(!settings.camera.focal_per_width||settings.camera.facing!==settings.facing)throw Error('Calibrate the active camera before teaching a tag.');
+ await changeView('map');
+ aprilDialog.close();
+ const picked=map2d.pickLandmark(({x_m,z_m,face_deg})=>run(async()=>{
+  try{
+   await api('apriltags/teach',{id,pattern_mm,x_m,z_m,heading_deg:face_deg});
+   await loadMap();
+   notice('Tag location saved.');
+  }finally{
+   aprilDialog.showModal();
+   await refreshApril();
+  }
+ }),{
+  centerHint:'Keep Rho still with the tag in view. Tap Rho’s actual center on the map.',
+  directionHint:'Now tap a point straight ahead of Rho to set its actual heading.'
+ });
+ if(!picked){aprilDialog.showModal();throw Error('Load a scaled house map first.');}
+});
 $('aprilCalibrationForm').onsubmit=event=>{
  event.preventDefault();
- run(async()=>{await api('apriltags/calibrate',{id:aprilNum('aprilId'),distance_mm:aprilNum('aprilDistance')});await refreshApril();},'Camera calibrated.');
+ run(async()=>{await api('apriltags/calibrate',{id:aprilNum('aprilId'),distance_mm:aprilNum('aprilDistance'),pattern_mm:aprilNum('aprilWidth')});await refreshApril();},'Camera calibrated.');
 };
 $('aprilCameraForm').onsubmit=event=>{
  event.preventDefault();

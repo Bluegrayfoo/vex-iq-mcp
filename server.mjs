@@ -104,6 +104,7 @@ ui.get('/api/apriltags',route(()=>aprilLandmarks.status()));
 ui.put('/api/apriltags/landmark',route(req=>aprilLandmarks.upsert(req.body)));
 ui.delete('/api/apriltags/landmark/:id',route(req=>{aprilLandmarks.remove(Number(req.params.id));return {ok:true};}));
 ui.put('/api/apriltags/camera',route(req=>aprilLandmarks.configure(req.body)));
+ui.post('/api/apriltags/teach',route(req=>aprilLandmarks.teach(req.body)));
 ui.post('/api/apriltags/calibrate',route(req=>aprilLandmarks.calibrate(req.body)));
 ui.post('/api/apriltags/localize',route(()=>aprilLandmarks.apply()));
 ui.get('/api/position-sensing',route(()=>({...sensing,camera:visualMotion.status()})));

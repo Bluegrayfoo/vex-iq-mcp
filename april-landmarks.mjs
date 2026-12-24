@@ -10,7 +10,11 @@ export const cameraSchema = z.object({
  yaw_deg:number.min(-180).max(180), forward_mm:number.min(-500).max(500),
  right_mm:number.min(-500).max(500), auto:z.boolean()
 });
-export const calibrationSchema = z.object({id,distance_mm:number.min(100).max(5000)});
+const patternWidth = number.min(20).max(1000);
+export const calibrationSchema = z.object({id,distance_mm:number.min(100).max(5000),pattern_mm:patternWidth.optional()});
+const teachSchema = z.object({
+ id, pattern_mm:patternWidth, x_m:number, z_m:number, heading_deg:number
+});
 const rad = angle => angle * Math.PI / 180;
 const wrap = angle => (angle % 360 + 360) % 360;
 const angleGap = (a,b) => Math.abs(wrap(a-b+180)-180);
@@ -71,6 +75,7 @@ export class AprilLandmarks {
   Object.assign(this,{map,stationary,clock});
   this.frame=null;
   this.samples=[];
+  this.recentFrames=[];
   this.lastFix=null;
  }
  get plan(){return this.map.data.floorplan;}
@@ -100,10 +105,10 @@ export class AprilLandmarks {
  }
  calibrate(value){
   this.requirePlan();
-  const {id:tagId,distance_mm}=calibrationSchema.parse(value);
+  const {id:tagId,distance_mm,pattern_mm}=calibrationSchema.parse(value);
   if(!this.stationary())throw Error('Stop Rho before calibrating the camera.');
-  const frame=this.freshFrame(), tag=this.tags.find(t=>t.id===tagId), found=frame?.tags.find(t=>t.id===tagId);
-  if(!tag||!found||!frame.facing)throw Error('Register the tag and bring it into view first.');
+  const frame=this.freshFrame(), tag=pattern_mm?{pattern_mm}:this.tags.find(t=>t.id===tagId), found=frame?.tags.find(t=>t.id===tagId);
+  if(!tag||!found||!frame.facing)throw Error('Enter the printed tag width and bring that tag into view first.');
   const edges=edgeLengths(found.corners), mean=edges.reduce((sum,n)=>sum+n,0)/4;
   if(mean<25||Math.max(...edges)/Math.min(...edges)>1.12)throw Error('Face the tag squarely and move close enough for calibration.');
   const focal_per_width=mean*(distance_mm/1000)/sizeM(tag)/frame.width;
@@ -114,8 +119,28 @@ export class AprilLandmarks {
   return this.camera;
  }
  freshFrame(){return this.frame&&this.clock()-this.frame.at<850?this.frame:null;}
+ teach(value){
+  this.requirePlan();
+  const reference=teachSchema.parse(value), frame=this.freshFrame(), camera=this.camera;
+  if(!this.stationary())throw Error('Stop Rho before teaching a tag.');
+  if(!camera.focal_per_width||!frame||camera.facing!==frame.facing)throw Error('Calibrate the active camera and bring the tag into view.');
+  const localTag={id:reference.id,pattern_mm:reference.pattern_mm,x_m:0,z_m:0,face_deg:0};
+  const views=this.recentFrames.filter(f=>f.facing===frame.facing&&frame.at-f.at<850).slice(-3);
+  const poses=views.map(f=>{
+   const found=f.tags.find(t=>t.id===reference.id);
+   return found&&landmarkPose(found.corners,f,localTag,camera);
+  });
+  const pose=poses.at(-1);
+  if(poses.length<3||!pose||poses.some(p=>!p||!this.agrees(p,pose,.06,7)))throw Error('Hold Rho still with the tag fully visible, then try again.');
+  const face=wrap(reference.heading_deg-pose.heading_deg), yaw=rad(face);
+  return this.upsert({id:reference.id,pattern_mm:reference.pattern_mm,face_deg:face,
+   x_m:reference.x_m-pose.x_m*Math.cos(yaw)+pose.z_m*Math.sin(yaw),
+   z_m:reference.z_m-pose.x_m*Math.sin(yaw)-pose.z_m*Math.cos(yaw)});
+ }
  observe(frame){
   this.frame=frame;
+  if(this.stationary())this.recentFrames=[...this.recentFrames,frame].filter(f=>frame.at-f.at<850).slice(-4);
+  else this.recentFrames=[];
   if(!this.camera.focal_per_width||this.camera.facing!==frame.facing||!this.stationary()){this.samples=[];return;}
   const poses=frame.tags.flatMap(found=>{
    const tag=this.tags.find(t=>t.id===found.id);

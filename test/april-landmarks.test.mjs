@@ -37,3 +37,29 @@ test('calibration requires a sufficiently large near-square tag and persists foc
  assert.ok(Math.abs(result.focal_per_width-1)<1e-6);
  assert.equal(result.facing,'user');
 });
+
+test('an unregistered tag can calibrate the lens and be taught from an independently placed robot',()=>{
+ let now=1000;
+ const map={data:{floorplan:{meters_per_pixel:.01}},save(){}};
+ const tags=new AprilLandmarks({map,stationary:()=>true,clock:()=>now});
+ const report=points=>{
+  now+=150;
+  tags.observe({...frame,at:now,tags:[{id:0,corners:points}]});
+ };
+ report([[132,217],[167,217],[167,182],[132,182]]);
+ tags.calibrate({id:0,distance_mm:300,pattern_mm:63});
+ assert.equal(tags.tags.length,0);
+ now+=1000;
+ const reference={id:0,pattern_mm:63,x_m:4,z_m:5,heading_deg:270};
+ report(corners);report(corners);
+ assert.throws(()=>tags.teach(reference),/still/);
+ report(corners);
+ const taught=tags.teach(reference);
+ assert.ok(Math.abs(taught.x_m-4)<1e-6);
+ assert.ok(Math.abs(taught.z_m-4.5)<1e-6);
+ assert.equal(taught.face_deg,90);
+ const corrected=landmarkPose(corners,frame,taught,tags.camera);
+ assert.ok(Math.abs(corrected.x_m-reference.x_m)<1e-6);
+ assert.ok(Math.abs(corrected.z_m-reference.z_m)<1e-6);
+ assert.equal(corrected.heading_deg,reference.heading_deg);
+});

@@ -36,12 +36,12 @@
 <label>Full printed pattern width · mm<input id="aprilWidth" type="number" min="20" max="1000" step="any" value="63" required></label>
 </div>
 <p class="help">Pick the spot directly below the tag, then tap a point in the direction its printed face looks. Mount upright on a fixed surface.</p>
-<div class="button-row"><button class="button small" type="submit">Place on map</button></div>
+<div class="button-row"><button class="button small" type="submit">Place tag on map</button><button id="aprilTeach" class="button small" type="button">Teach from Rho’s position</button></div>
 </form>
 <div id="aprilRegistered" class="button-row"></div>
 <form id="aprilCalibrationForm">
 <label>Lens-to-tag distance · mm<input id="aprilDistance" type="number" min="100" max="5000" value="300" required></label>
-<p class="help">For calibration, aim straight at a registered tag at the same height. Measure from the lens to the tag. Use the tag ID above.</p>
+<p class="help">For calibration, aim straight at the chosen tag at the same height. Measure from the lens to the tag. Use the tag ID above.</p>
 <button class="button small" type="submit">Calibrate this camera</button>
 </form>
 <details><summary>Camera mount and automatic corrections</summary>
