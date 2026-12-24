@@ -51,7 +51,7 @@ import simd
         }
         throw ScanFailure(message:"Matching timed out. Both scans remain saved separately.")
     }
-    func exportTagCoordinates(reference:MeshArchive,patch:MeshArchive,transform:simd_float4x4,patternWidth:Double) async throws -> URL {
+    func exportTagCoordinates(reference:MeshArchive,patch:MeshArchive,transform:simd_float4x4,patternWidth:Double,frames:[SurveyFrame]) async throws -> URL {
         let original=reference.directory.appendingPathComponent("Original.usdz")
         guard FileManager.default.fileExists(atPath:original.path) else {
             throw ScanFailure(message:"Load the original reference USDZ, such as House 2.usdz, for this tag survey.")
@@ -63,21 +63,24 @@ import simd
             while let chunk=try handle.read(upToCount:1024*1024),!chunk.isEmpty { hash.update(data:chunk) }
             return hash.finalize().map { String(format:"%02x",$0) }.joined()
         }.value
-        let photo=patch.directory.appendingPathComponent("tag-frame.jpg")
-        let metadata=patch.directory.appendingPathComponent("tag-frame.json")
-        guard let camera=try JSONSerialization.jsonObject(with:Data(contentsOf:metadata)) as? [String:Any] else {
-            throw ScanFailure(message:"Capture a tag photo while scanning the patch.")
+        let transformValues=(0..<4).flatMap { c in (0..<4).map { r in transform[c][r] } }
+        for frame in frames.reversed() {
+            var survey=frame.metadata
+            survey["version"]=1
+            survey["reference_sha256"]=fingerprint
+            survey["patch_to_reference"]=transformValues
+            survey["jpeg"]=try Data(contentsOf:frame.image(in:patch.directory)).base64EncodedString()
+            do {
+                let coordinates=try await json("api/registration/tag-survey",method:"POST",
+                    body:["survey":survey,"pattern_mm":patternWidth],timeout:20)
+                let url=patch.directory.appendingPathComponent("AprilTag-Coordinates.json")
+                try JSONSerialization.data(withJSONObject:coordinates,options:[.prettyPrinted,.sortedKeys]).write(to:url,options:.atomic)
+                return url
+            } catch let error as ScanFailure where error.message.hasPrefix("No AprilTag could be located") {
+                continue
+            }
         }
-        var survey=camera
-        survey["version"]=1
-        survey["reference_sha256"]=fingerprint
-        survey["patch_to_reference"]=(0..<4).flatMap { c in (0..<4).map { r in transform[c][r] } }
-        survey["jpeg"]=try Data(contentsOf:photo).base64EncodedString()
-        let coordinates=try await json("api/registration/tag-survey",method:"POST",
-            body:["survey":survey,"pattern_mm":patternWidth],timeout:20)
-        let url=patch.directory.appendingPathComponent("AprilTag-Coordinates.json")
-        try JSONSerialization.data(withJSONObject:coordinates,options:[.prettyPrinted,.sortedKeys]).write(to:url,options:.atomic)
-        return url
+        throw ScanFailure(message:"No AprilTag was detected in the camera views. Continue capture with the whole tag visible and well lit.")
     }
     nonisolated static func samples(_ store:MeshArchive) async throws -> URL {
         try await store.flush()

@@ -19,3 +19,34 @@ main{padding-top:12px}.workspace{height:calc(100dvh - 82px)}.toast{position:fixe
 .no-go-switch{display:inline-flex;align-items:center;gap:7px;cursor:pointer;white-space:nowrap;color:#625b47;font-size:12px}.no-go-switch input{position:absolute;opacity:0;width:1px!important;height:1px;padding:0!important;margin:0!important}.no-go-track{width:30px;height:18px;border-radius:12px;background:#c9c0ad;position:relative;transition:background .15s}.no-go-track:after{content:"";position:absolute;left:2px;top:2px;width:14px;height:14px;border-radius:50%;background:#fffdf5;transition:transform .15s}.no-go-switch input:checked+.no-go-track{background:#7d8d65}.no-go-switch input:checked+.no-go-track:after{transform:translateX(12px)}.no-go-switch input:focus-visible+.no-go-track{outline:2px solid #625b47;outline-offset:3px}.no-go-switch input:disabled~span{opacity:.55}
 
 #aprilSurveyPhoto{width:100%;max-height:240px;object-fit:contain;background:#ebe7dd}
+
+#detailsDialog button[hidden],#phoneLink[hidden],#hardwareSetupLink[hidden],#wifiCredentials[hidden]{display:none}
+#wifiCredentials{margin-block:0 16px}
+#wifiCredentials a{display:block;width:fit-content;margin-block:8px;overflow-wrap:anywhere}
+#wifiCredentials p{margin-bottom:0}
+@media(max-width:1100px){
+ .workspace{grid-template-columns:minmax(0,1fr) minmax(245px,29vw)}
+ .metrics article{flex-wrap:wrap;gap:4px 9px;align-content:center}
+ .metrics strong{font-size:clamp(16px,2.25vw,21px)}
+ .stage-footer{flex-wrap:wrap}
+}
+@media(max-width:800px){
+ .workspace{height:auto;grid-template-columns:minmax(0,1fr)}
+ .control-column{display:block}
+ .stage-card{height:auto}
+ .viewport{flex:none;height:clamp(240px,44dvh,460px)}
+ .stage-tools{gap:4px 12px}
+ .stage-tools button,.stage-tools label{min-height:38px}
+ .drive-card{height:auto;max-width:none}
+ .drive-pad{margin-inline:auto}
+}
+@media(max-width:480px){
+ main{padding:10px}
+ .card-heading{padding-inline:14px}
+ .view-tabs{width:auto;margin-inline:10px}
+ .view-tabs button{flex:1;padding-inline:8px}
+ .stage-footer{padding-inline:12px}
+ .metrics article{padding:8px 10px}
+ .metrics strong{font-size:18px}
+ dialog{padding:24px 18px;max-height:90dvh}
+}

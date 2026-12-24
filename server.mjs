@@ -7,7 +7,8 @@ import {startScanSite} from './scan-site.mjs';
 import express from 'express';
 import {WebSocketServer} from 'ws';
 import {createServer} from 'node:http';
-import {randomBytes} from 'node:crypto';
+import {randomBytes,timingSafeEqual} from 'node:crypto';
+import os from 'node:os';
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -75,12 +76,43 @@ bridge.externalExecute=step=>{noGo.check(step);return mediaSchemas[step.action]?
 bridge.validateExternal=step=>{if(step.action==='play_note')phoneNote(step);if(step.action==='play_tone_sequence'&&step.target==='brain')brainTonePlan(step);};
 const record=bridge.record.bind(bridge);bridge.record=event=>{record(event);phone.notify(event);mapPosition.event(event);};
 const ui=express();ui.disable('x-powered-by');
-const allowedHosts=new Set([`localhost:${uiPort}`,`127.0.0.1:${uiPort}`]);
-const allowedOrigins=new Set([`http://localhost:${uiPort}`,`http://127.0.0.1:${uiPort}`]);
-ui.use((req,res,next)=>{if(!allowedHosts.has(req.headers.host)||req.headers.origin&&!allowedOrigins.has(req.headers.origin))return res.sendStatus(403);res.set('Cache-Control','no-store');res.set('Referrer-Policy','no-referrer');res.set('X-Content-Type-Options','nosniff');res.set('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob:; worker-src 'self' blob:; connect-src 'self' ws://localhost:"+uiPort+" ws://127.0.0.1:"+uiPort+"; frame-ancestors 'none'");next();});
+const localHosts=new Set([`localhost:${uiPort}`,`127.0.0.1:${uiPort}`]);
+const lanPassword=savedSecret(path.join(stateDir,'.dashboard-lan-password'));
+const dashboardAuthorization=Buffer.from('Basic '+Buffer.from('rho:'+lanPassword).toString('base64'));
+const interfaces=()=>Object.values(os.networkInterfaces()).flat().filter(address=>address.family==='IPv4'&&!address.internal);
+const hostName=os.hostname().split('.')[0].toLowerCase()+'.local';
+const wifiAddresses=()=>interfaces().map(address=>`http://${address.address}:${uiPort}/dash`);
+function sameSubnet(peer,{address,netmask}) {
+ const octets=peer.split('.').map(Number);
+ if(octets.length!==4||octets.some(n=>!Number.isInteger(n)||n<0||n>255))return false;
+ const own=address.split('.').map(Number),mask=netmask.split('.').map(Number);
+ return own.every((n,i)=>(n&mask[i])===(octets[i]&mask[i]));
+}
+const remoteDashboardPath=/^\/(?:dash(?:\/|$)|api\/(?:dash|house-map|apriltags)(?:\/|$)|api\/(?:status|arm|command|verify|position-sensing)$|api\/python\/resume$|phone\/camera-stream$|(?:bluetooth|heartbeat|local-link)\.js$)/;
+const isLocal=req=>req.socket.remoteAddress==='127.0.0.1'&&localHosts.has(req.headers.host);
+const ownOrigin=req=>`http://${req.headers.host}`;
+ui.use((req,res,next)=>{
+ const local=isLocal(req),host=req.headers.host;
+ if(req.headers.origin&&req.headers.origin!==ownOrigin(req))return res.sendStatus(403);
+ res.set('Cache-Control','no-store').set('Referrer-Policy','no-referrer').set('X-Content-Type-Options','nosniff');
+ res.set('Content-Security-Policy',`default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob:; worker-src 'self' blob:; connect-src 'self'${local?` ws://${host}`:''}; frame-ancestors 'none'`);
+ if(!local){
+  const peer=req.socket.remoteAddress||'';
+  const network=interfaces().find(info=>sameSubnet(peer,info)&&(host===`${info.address}:${uiPort}`||host===`${hostName}:${uiPort}`));
+  if(!network)return res.sendStatus(403);
+  if(req.path==='/'&&req.method==='GET')return res.redirect('/dash');
+  if(!remoteDashboardPath.test(req.path))return res.sendStatus(404);
+  const authorization=Buffer.from(req.headers.authorization||'');
+  if(authorization.length!==dashboardAuthorization.length||!timingSafeEqual(authorization,dashboardAuthorization)){
+   return res.set('WWW-Authenticate','Basic realm="Rho Dashboard"').sendStatus(401);
+  }
+ }
+ next();
+});
+ui.get('/api/dashboard-wifi',(_req,res)=>res.json({addresses:wifiAddresses(),username:'rho',password:lanPassword}));
 ui.use(express.json({limit:'1mb'}));
 const route=fn=>async(req,res)=>{try{res.json(await fn(req));}catch(e){res.status(400).json({error:e.message});}};
-ui.get('/api/status',route(()=>({...bridge.status(),mcpPort,mcpPath:`/mcp/${secret}`,building,tunnelFixed:fs.existsSync(path.join(root,'.tunnel-config.json'))&&JSON.parse(fs.readFileSync(path.join(root,'.tunnel-config.json'),'utf8')).provider!=='quick',tunnelUrl:fs.existsSync(path.join(root,'.tunnel-url'))?fs.readFileSync(path.join(root,'.tunnel-url'),'utf8').trim():null})));
+ui.get('/api/status',route(req=>isLocal(req)?({...bridge.status(),mcpPort,mcpPath:`/mcp/${secret}`,building,tunnelFixed:fs.existsSync(path.join(root,'.tunnel-config.json'))&&JSON.parse(fs.readFileSync(path.join(root,'.tunnel-config.json'),'utf8')).provider!=='quick',tunnelUrl:fs.existsSync(path.join(root,'.tunnel-url'))?fs.readFileSync(path.join(root,'.tunnel-url'),'utf8').trim():null}):bridge.status()));
 ui.post('/api/config',route(async req=>{if(bridge.armed||building)throw Error('Stop control and wait for the build before changing ports.');if(bridge.pending.size)throw Error('Wait for the current command.');bridge.config=configSchema.parse(req.body.config);bridge.ready=false;bridge.latest=null;fs.writeFileSync(configFile,JSON.stringify(bridge.config,null,2));return bridge.status();}));
 ui.post('/api/build',route(async()=>{if(bridge.armed||building)throw Error('Disarm control and wait for any existing build.');building=true;bridge.ready=false;let result;
  try{result=await buildCpp(firmware(bridge.config));if(!result.ok)throw Error(result.out);return {binary:fs.readFileSync(result.bin).toString('base64'),configId:configId(bridge.config)};}
@@ -149,7 +181,7 @@ ui.post('/api/dash/return-home',route(req=>dashboard.returnHome(req.body.speed??
 ui.post('/api/dash/media',route(req=>{const action=z.enum(['speak','set_expression','stop_audio','display_text','play_note']).parse(req.body.action);const schema=mediaSchemas[action]||phoneSchemas[action];const args=z.object(schema).parse(req.body.args||{});return mediaSchemas[action]?mediaAction(action,args):action==='stop_audio'?stopAudioTargets(phone,brainTones,args):phone.command(action,args);}));
 ui.use(express.static(path.join(root,'public')));
 const http=createServer(ui),wss=new WebSocketServer({noServer:true,maxPayload:64*1024});
-http.on('upgrade',(req,socket,head)=>{if(req.url.startsWith('/phone/connect?'))return;if(req.url!=='/bridge'||!allowedHosts.has(req.headers.host)||!allowedOrigins.has(req.headers.origin)){socket.destroy();return;}wss.handleUpgrade(req,socket,head,ws=>{if(bridge.socket){ws.close(1008,'Another controls tab owns the Bluetooth bridge');return;}bridge.attach(ws);ws.on('message',data=>{if(bridge.socket!==ws)return;try{bridge.message(JSON.parse(data));}catch{ws.close(1003,'Invalid bridge message');}});ws.on('close',()=>{if(bridge.socket===ws)bridge.detach();});ws.on('error',()=>ws.close());});});
+http.on('upgrade',(req,socket,head)=>{if(req.url.startsWith('/phone/connect?'))return;if(req.url!=='/bridge'||!isLocal(req)||req.headers.origin!==ownOrigin(req)){socket.destroy();return;}wss.handleUpgrade(req,socket,head,ws=>{if(bridge.socket){ws.close(1008,'Another controls tab owns the Bluetooth bridge');return;}bridge.attach(ws);ws.on('message',data=>{if(bridge.socket!==ws)return;try{bridge.message(JSON.parse(data));}catch{ws.close(1003,'Invalid bridge message');}});ws.on('close',()=>{if(bridge.socket===ws)bridge.detach();});ws.on('error',()=>ws.close());});});
 setInterval(()=>{if(bridge.socket){if(Date.now()-bridge.lastSeen>1500){const stale=bridge.socket;bridge.detach();stale.terminate();return;}bridge.socket.send(JSON.stringify({type:'tick',armed:bridge.armed}));}},250).unref();
 const mcp=express();mcp.disable('x-powered-by');mcp.use(express.json({limit:'1mb'}));
 phone.mount(mcp,root);mountCamera(mcp,phone,root,{viewToken:cameraViewToken});
@@ -186,7 +218,7 @@ mcp.post(`/mcp/${secret}`,async(req,res)=>{const server=makeMcp(),transport=new 
 mcp.all(`/mcp/${secret}`,(_req,res)=>res.status(405).set('Allow','POST').end());
 mcp.use((_req,res)=>res.sendStatus(404));
 const remote=createServer(mcp);phone.attach(remote);phone.attach(http);
-http.listen(uiPort,'127.0.0.1',()=>console.log(`VEX IQ Control: http://localhost:${uiPort}`));
+http.listen(uiPort,'0.0.0.0',()=>{console.log(`VEX IQ Control: http://localhost:${uiPort}`);for(const address of wifiAddresses())console.log('Rho Dashboard on Wi-Fi:',address);});
 remote.listen(mcpPort,'127.0.0.1',()=>console.log(`MCP listener: 127.0.0.1:${mcpPort} (copy private MCP path from local site)`));
 for(const s of [http,remote])s.on('error',e=>{console.error(e.message);process.exitCode=1;http.close();remote.close();});
 for(const signal of ['SIGINT','SIGTERM'])process.on(signal,async()=>{scanSite?.close();visualMotion.close();houseMap.close();try{await bridge.execute({action:'stop'});}catch{}wss.close();http.close();remote.close();process.exit();});

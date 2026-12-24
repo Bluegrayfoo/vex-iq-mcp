@@ -9,13 +9,44 @@ let noticeTimer;function notice(text,error=false){clearTimeout(noticeTimer);$('n
 async function api(path,body,method=body===undefined?'GET':'POST'){const response=await fetch('/api/'+path,{method,headers:body===undefined?{}:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});const data=await response.json();if(!response.ok)throw Error(data.error||'Request failed');return data;}
 async function run(work,message){try{const result=await work();if(message)notice(message);return result;}catch(error){notice(error.message,true);}finally{poll();}}
 $('dismissNotice').onclick=()=>{$('notice').hidden=true;};
+const onMac=['localhost','127.0.0.1'].includes(location.hostname);
+function leaseUUID(){
+ if(crypto.randomUUID)return crypto.randomUUID();
+ // HTTP on the local network still exposes getRandomValues.
+ const bytes=crypto.getRandomValues(new Uint8Array(16));
+ bytes[6]=(bytes[6]&15)|64;bytes[8]=(bytes[8]&63)|128;
+ const hex=Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
+ return [hex.slice(0,8),hex.slice(8,12),hex.slice(12,16),hex.slice(16,20),hex.slice(20)].join('-');
+}
+if(!onMac){
+ $('connect').hidden=true;
+ $('wifiAccess').hidden=true;
+ $('hardwareSetupLink').hidden=true;
+ $('phoneLink').hidden=true;
+ $('bluetoothHint').hidden=false;
+}
+$('wifiAccess').onclick=()=>run(async()=>{
+ const access=await api('dashboard-wifi');
+ const panel=$('wifiCredentials');
+ panel.replaceChildren();
+ for(const address of access.addresses){
+  const link=document.createElement('a');link.href=address;link.textContent=address;
+  panel.append(link);
+ }
+ const username=document.createElement('p');username.textContent='Username  '+access.username;
+ const password=document.createElement('input');password.readOnly=true;password.value=access.password;
+ password.setAttribute('aria-label','Wi-Fi dashboard password');
+ password.addEventListener('focus',()=>password.select());
+ panel.append(username,password);
+ panel.hidden=false;
+});
 const local=createDashboardBridge({onChange:()=>poll(),onNotice:notice,getPin:()=>new Promise(resolve=>{pinResolve=resolve;$('pinDialog').showModal();$('pin').value='';$('pin').focus();})});
 $('pinForm').onsubmit=e=>{e.preventDefault();pinResolve?.($('pin').value);pinResolve=null;$('pinDialog').close();};$('cancelPin').onclick=()=>$('pinDialog').close();$('pinDialog').onclose=()=>{pinResolve?.(null);pinResolve=null;};
 $('connect').onclick=()=>{if(local.owns())run(async()=>{await emergency();local.disconnect();});else if(state?.robot.connected)notice('A setup tab owns Bluetooth. Pair there, or close it to pair here.',true);else local.connect().then(()=>notice('Bluetooth connected. Verify the running bridge.')).catch(e=>notice(e.message,true));};
 $('verify').onclick=()=>run(async()=>{await api('verify',{});if(local.owns())local.verified();},'Bridge verified.');$('resumePython').onclick=()=>run(async()=>{await api('python/resume',{});if(local.owns())local.verified();},'Python resumed.');$('calibrate').onclick=()=>run(()=>api('command',{action:'calibrate'}),'Calibrating. Keep Rho still.');
 async function emergency(){finishDrive();local.disabled();notice('Emergency stop requested.',true);try{await api('command',{action:'stop'});notice('Emergency stop confirmed. Control disarmed.',true);}catch(e){notice('Stop not confirmed: '+e.message+'. Use the brain’s physical stop.',true);}poll();}
 $('estop').onclick=emergency;$('arm').onclick=()=>run(async()=>{if(state?.robot.armed)return emergency();await api('arm',{});local.enabled();},'Control updated.');
-function beginDrive(){if(lease)return true;if(!state?.robot.armed){notice('Enable robot control first.',true);return false;}lease=crypto.randomUUID();return true;}
+function beginDrive(){if(lease)return true;if(!state?.robot.armed){notice('Enable robot control first.',true);return false;}lease=leaseUUID();return true;}
 async function sendDrive(){if(!lease||sending)return;sending=true;const id=lease;try{await api('dash/drive',{lease_id:id,...vector,speed:50});}catch(e){if(lease===id){finishDrive();notice(e.message,true);}}finally{sending=false;}}
 function finishDrive(){keys.clear();const id=lease;lease=null;vector={x:0,y:0};$('driveThumb').hidden=true;$('drivePad').classList.remove('active');$('driveReadout').textContent='Hold & drag to drive';if(id)return fetch('/api/dash/release',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({lease_id:id}),keepalive:true}).catch(()=>{});}
 function updateVector(v){vector=v;$('driveReadout').textContent=Math.abs(v.x)+Math.abs(v.y)<.01?'Brake':`${Math.round(-v.y*100)}% forward · ${Math.round(v.x*100)}% turn`;sendDrive();}

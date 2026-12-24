@@ -77,31 +77,36 @@ final class WorldMapWaiter: @unchecked Sendable {
     let matcher=RescanClient()
     private var rescanReference: MeshArchive?
     private var proposedTransform: simd_float4x4?
-    @Published var tagPhoto: UIImage?
+    let isSurvey: Bool
+    @Published var texturedSurfaceURL: URL?
+    @Published private(set) var surveyFrames: [SurveyFrame] = []
+    private var captureTask: Task<SurveyFrame?,Error>?
+    private var lastFrameTime: TimeInterval = 0
+    private var lastFramePose: simd_float4x4?
     @Published var tagCoordinatesURL: URL?
     @Published var tagPatternWidth = "63"
     private let imageContext = CIContext()
-    private let tagTextureRoot = SCNNode()
     @Published var alignmentReview=false
     @Published var rescanActive=false
-    private var root: URL { FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("RhoScans") }
+    private var root: URL { FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent(isSurvey ? "AprilTagSurveys" : "RhoScans") }
     static var supported: Bool { ARWorldTrackingConfiguration.supportsSceneReconstruction(.mesh) }
-    override init() {
+    init(isSurvey: Bool = false) {
+        self.isSurvey=isSurvey
         super.init()
         session.delegate = self
         view.scene = SCNScene(); view.backgroundColor = .black
         view.preferredFramesPerSecond = 30; view.antialiasingMode = .multisampling2X
         cameraNode.camera = SCNCamera();cameraNode.camera?.wantsHDR=true;cameraNode.camera?.exposureOffset = -0.7;cameraNode.camera?.wantsExposureAdaptation=false; cameraNode.camera?.zNear = 0.03; cameraNode.camera?.zFar = 1000
-        view.scene?.rootNode.addChildNode(cameraNode); view.scene?.rootNode.addChildNode(tagTextureRoot); view.pointOfView = cameraNode
+        view.scene?.rootNode.addChildNode(cameraNode); view.pointOfView = cameraNode
         let fill=SCNNode();fill.light=SCNLight();fill.light?.type = .ambient;fill.light?.intensity=100;view.scene?.rootNode.addChildNode(fill)
         let key=SCNNode();key.light=SCNLight();key.light?.type = .directional;key.light?.intensity=500;key.eulerAngles=SCNVector3(-0.8,-0.5,0);view.scene?.rootNode.addChildNode(key)
         let headlight=SCNNode();headlight.light=SCNLight();headlight.light?.type = .omni;headlight.light?.intensity=12;cameraNode.addChildNode(headlight)
-        restore()
+        if !isSurvey { restore() }
         Task { @MainActor [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds:20_000_000_000)
                 guard let self else { return }
-                if self.scanning && !self.relocalizing { await self.saveTrackingMap() }
+                if self.scanning && !self.isSurvey && !self.relocalizing { await self.saveTrackingMap() }
             }
         }
         if ProcessInfo.processInfo.arguments.contains("--capture-self-test") {
@@ -147,7 +152,7 @@ final class WorldMapWaiter: @unchecked Sendable {
         guard Self.supported, !busy else { return }
         switch AVCaptureDevice.authorizationStatus(for: .video) {
         case .notDetermined:
-            AVCaptureDevice.requestAccess(for: .video) { allowed in Task { @MainActor in if allowed { self.start(rescan:reference) } else { self.message = "Camera permission is required for ARKit tracking. A color photo is saved when you tap Capture tag photo." } } }; return
+            AVCaptureDevice.requestAccess(for: .video) { allowed in Task { @MainActor in if allowed { self.start(rescan:reference) } else { self.message = "Camera permission is required for ARKit tracking." } } }; return
         case .authorized: break
         default: message = "Enable camera access in Settings for ARKit tracking."; return
         }
@@ -155,15 +160,19 @@ final class WorldMapWaiter: @unchecked Sendable {
             let name = String(format: "%020.0f", Date().timeIntervalSince1970*1000) + "-" + UUID().uuidString
             let store = try MeshArchive(directory: root.appendingPathComponent(name))
             archive = store; observeSaves(store); gate.set(nil)
-            tagPhoto=nil;tagCoordinatesURL=nil;tagTextureRoot.childNodes.forEach { $0.removeFromParentNode() }
+            tagCoordinatesURL=nil;texturedSurfaceURL=nil
+            surveyFrames=[];lastFrameTime=0;lastFramePose=nil
             rescanReference=reference;rescanActive=reference != nil;alignmentReview=false;proposedTransform=nil
             if let reference { try Data(reference.directory.lastPathComponent.utf8).write(to:store.directory.appendingPathComponent("rescan-parent.txt"),options:.atomic) }
             surfaceCount = 0; savedCount = 0; exportURL = nil;canResume=false;relocalizing=false
             nodes.values.forEach { $0.removeFromParentNode() }; nodes = [:]
             let config = ARWorldTrackingConfiguration(); config.sceneReconstruction = .mesh
             config.planeDetection = [.horizontal, .vertical]; config.environmentTexturing = .none
+            if isSurvey { config.frameSemantics.insert(.sceneDepth) }
             hasLiveSession=true;scanning = true; session.run(config, options: [.resetTracking, .removeExistingAnchors])
-            message = reference == nil ? "Detecting surfaces… Captured sections save automatically." : "Rescan: first capture a previously scanned corner, floor and distinctive objects. Then pause to match surfaces."
+            if isSurvey { message="Scan the tag and nearby geometry visible in the house USDZ. Include a corner, floor, or distinctive furniture for alignment." }
+            else if reference == nil { message="Detecting surfaces… Captured sections save automatically." }
+            else { message="Rescan: first capture a previously scanned corner, floor and distinctive objects. Then pause to match surfaces." }
         } catch { message = "Cannot create a saved scan: \(error.localizedDescription)" }
     }
     nonisolated private func receive(_ anchors: [ARAnchor]) {
@@ -183,7 +192,8 @@ final class WorldMapWaiter: @unchecked Sendable {
                         node.geometry=piece.geometry(lines:false);node.simdTransform=piece.transform
                         if nodes[id] == nil { nodes[id]=node;view.scene?.rootNode.addChildNode(node) }
                     }
-                    surfaceCount=nodes.count;message="Capturing surfaces · green envelope · saving automatically"
+                    surfaceCount=nodes.count
+                    if !isSurvey { message="Capturing surfaces · green envelope · saving automatically" }
                 }
             }
         }
@@ -196,6 +206,7 @@ final class WorldMapWaiter: @unchecked Sendable {
         Task { @MainActor in
             guard scanning || alignmentReview else { return }
             if scanning,!busy,case .normal=camera.trackingState,let store=archive { relocalizing=false;gate.set(store) }
+            if isSurvey && scanning && !relocalizing { captureSurveyFrame() }
             let orientation=view.window?.windowScene?.interfaceOrientation ?? .portrait
             cameraNode.simdTransform=(alignmentReview ? (proposedTransform ?? matrix_identity_float4x4) : matrix_identity_float4x4)*camera.viewMatrix(for:orientation).inverse
             if view.bounds.width>0 && view.bounds.height>0 { cameraNode.camera?.projectionTransform=SCNMatrix4(camera.projectionMatrix(for:orientation,viewportSize:view.bounds.size,zNear:0.03,zFar:1000)) }
@@ -247,6 +258,7 @@ final class WorldMapWaiter: @unchecked Sendable {
                     await Task.yield()
                 }
                 let config=ARWorldTrackingConfiguration();config.sceneReconstruction = .mesh;config.planeDetection=[.horizontal,.vertical];config.initialWorldMap=savedMap
+                if isSurvey { config.frameSemantics.insert(.sceneDepth) }
                 gate.set(nil);relocalizing=true;scanning=true;exportURL=nil
                 if hasLiveSession { session.run(config) } else { session.run(config,options:[.resetTracking,.removeExistingAnchors]);hasLiveSession=true }
                 message="Return to a previously scanned area and move slowly. Waiting for ARKit to restore alignment; new mesh is blocked until then."
@@ -261,12 +273,16 @@ final class WorldMapWaiter: @unchecked Sendable {
         Task { @MainActor in
             defer { busy=false }
             do {
-                await saveTrackingMap()
+                if isSurvey {
+                    // The in-flight frame is written before matching or texturing starts.
+                    if let captureTask { _ = try? await captureTask.value }
+                    while captureTask != nil { await Task.yield() }
+                } else { await saveTrackingMap() }
                 session.pause()
                 nodes.values.forEach { $0.removeFromParentNode() };nodes=[:]
                 try await store.flush(); savedCount=try store.files().count; surfaceCount=max(surfaceCount,savedCount)
                 guard savedCount>0 else { message="No ARKit mesh sections were received. No export was attempted. The capture counter must increase before a scan can be exported."; return }
-                exportURL=try await store.export()
+                if !isSurvey { exportURL=try await store.export() }
                 if let reference=rescanReference {
                     message="Matching overlap with the saved house on your Mac…"
                     let (transform,summary)=try await matcher.match(reference:reference,patch:store)
@@ -292,9 +308,11 @@ final class WorldMapWaiter: @unchecked Sendable {
         try await loadSurfacePreview(reference)
         try await loadSurfacePreview(patch,transform:transform,patch:true)
         cameraNode.simdTransform=transform*cameraNode.simdTransform
-        let config=ARWorldTrackingConfiguration();config.sceneReconstruction = .mesh;config.planeDetection=[.horizontal,.vertical];session.run(config)
+        let config=ARWorldTrackingConfiguration();config.sceneReconstruction = .mesh;config.planeDetection=[.horizontal,.vertical]
+        if isSurvey { config.frameSemantics.insert(.sceneDepth) }
+        session.run(config)
     }
-    func loadReference(_ url:URL,startTagPatch:Bool=false) {
+    func loadReference(_ url:URL) {
         guard !busy,!scanning else { message="Pause and save the current patch before loading a reference.";return }
         busy=true;message="Loading previous scan…"
         let access=url.startAccessingSecurityScopedResource()
@@ -302,7 +320,7 @@ final class WorldMapWaiter: @unchecked Sendable {
             defer { if access { url.stopAccessingSecurityScopedResource() };busy=false }
             do {
                 let reference=try await ReferenceImporter.load(url)
-                if startTagPatch {
+                if isSurvey {
                     busy=false
                     start(rescan:reference)
                 } else if let patch=archive,savedCount>0 {
@@ -317,92 +335,64 @@ final class WorldMapWaiter: @unchecked Sendable {
             } catch { message="Reference import failed: \(error.localizedDescription). Existing saved scans are unchanged." }
         }
     }
-    func captureTagPhoto() {
-        tagPhoto=nil
-        guard scanning,rescanActive,!relocalizing,let store=archive,let frame=session.currentFrame,
-              case .normal = frame.camera.trackingState else {
-            message="Wait for normal tracking before taking the tag photo.";return
+    private func captureSurveyFrame() {
+        guard captureTask == nil,let store=archive,let frame=session.currentFrame,
+              frame.timestamp-lastFrameTime >= 0.7,frame.sceneDepth != nil,
+              case .normal=frame.camera.trackingState else { return }
+        let pose=frame.camera.transform
+        if let last=lastFramePose {
+            let moved=simd_length(pose.columns.3-last.columns.3)
+            let turned=simd_dot(pose.columns.2,last.columns.2)<0.99
+            guard moved>=0.09 || turned else { return }
         }
-        let original=CIImage(cvPixelBuffer:frame.capturedImage)
-        let scale=min(1,1280/max(original.extent.width,original.extent.height))
-        let image=original.transformed(by:CGAffineTransform(scaleX:scale,y:scale))
-        guard let rendered=imageContext.createCGImage(image,from:image.extent.integral),
-              let jpeg=UIImage(cgImage:rendered).jpegData(compressionQuality:0.82) else {
-            message="Could not capture the tag photo. Try again.";return
+        lastFrameTime=frame.timestamp
+        lastFramePose=pose
+        let context=imageContext
+        let directory=store.directory
+        let job=Task.detached(priority:.utility) { try SurveyFrame.capture(frame,in:directory,context:context) }
+        captureTask=job
+        Task { @MainActor in
+            defer { captureTask=nil }
+            do {
+                guard let sample=try await job.value,archive === store else { return }
+                surveyFrames.append(sample)
+                if surveyFrames.count>24 {
+                    let old=surveyFrames.removeFirst()
+                    try? FileManager.default.removeItem(at:old.image(in:directory))
+                }
+                if scanning { message="Move slowly around the tag and nearby surfaces to capture them from several angles." }
+            } catch { if scanning { message="Camera texture could not be saved. \(error.localizedDescription)" } }
         }
-        let k=frame.camera.intrinsics
-        let sx=Float(rendered.width)/Float(frame.camera.imageResolution.width)
-        let sy=Float(rendered.height)/Float(frame.camera.imageResolution.height)
-        // Keep the camera image in sensor orientation, matching these intrinsics.
-        let metadata:[String:Any]=[
-            "width":rendered.width,"height":rendered.height,
-            "intrinsics":["fx":k[0][0]*sx,"fy":k[1][1]*sy,"cx":(k[2][0]+0.5)*sx-0.5,"cy":(k[2][1]+0.5)*sy-0.5],
-            "camera_to_patch":(0..<4).flatMap { c in (0..<4).map { r in frame.camera.transform[c][r] } }
-        ]
-        do {
-            try jpeg.write(to:store.directory.appendingPathComponent("tag-frame.jpg"),options:.atomic)
-            try JSONSerialization.data(withJSONObject:metadata)
-                .write(to:store.directory.appendingPathComponent("tag-frame.json"),options:.atomic)
-            tagPhoto=UIImage(cgImage:rendered,scale:1,orientation:.right)
-            tagCoordinatesURL=nil
-            message="Tag photo saved. Check that all corners are visible, then scan the nearby overlap."
-        } catch { message="Could not save the tag photo: \(error.localizedDescription)" }
     }
+
     func exportTagSurvey() {
-        guard !busy,let reference=rescanReference,let patch=archive,let match=proposedTransform else { return }
-        guard let width=Double(tagPatternWidth),width.isFinite,(20...1000).contains(width) else {
+        guard isSurvey,!busy,let reference=rescanReference,let patch=archive,let match=proposedTransform else { return }
+        guard let width=Double(tagPatternWidth.replacingOccurrences(of:",",with:".")),width.isFinite,(20...1000).contains(width) else {
             message="Enter the full printed pattern width in millimeters.";return
         }
-        guard FileManager.default.fileExists(atPath:patch.directory.appendingPathComponent("tag-frame.json").path) else {
-            message="Choose More overlap, continue scanning, and take a tag photo first.";return
+        guard !surveyFrames.isEmpty else {
+            message="Choose More overlap and move slowly with the tag and nearby surfaces in view.";return
         }
-        busy=true;message="Finding tags and exporting coordinates in the reference scan…"
+        let frames=surveyFrames
+        session.pause()
+        busy=true;message="Applying camera textures to the LiDAR surface…"
         Task { @MainActor in
             defer { busy=false }
             do {
-                tagCoordinatesURL=try await matcher.exportTagCoordinates(reference:reference,patch:patch,transform:match,patternWidth:width)
-                if let tagCoordinatesURL { showTagTextures(from:tagCoordinatesURL) }
-                message="Tag coordinates saved. Share the JSON to your Mac."
+                if texturedSurfaceURL == nil {
+                    texturedSurfaceURL=try await SurveyTexture.export(patch:patch,frames:frames,alignment:match)
+                }
+                message="Locating the AprilTag in the house scan…"
+                tagCoordinatesURL=try await matcher.exportTagCoordinates(reference:reference,patch:patch,
+                    transform:match,patternWidth:width,frames:frames)
+                message="The textured surface and AprilTag coordinates are ready to share."
             } catch { message=error.localizedDescription }
-        }
-    }
-    private func showTagTextures(from url:URL) {
-        tagTextureRoot.childNodes.forEach { $0.removeFromParentNode() }
-        guard let data=try? Data(contentsOf:url),
-              let output=(try? JSONSerialization.jsonObject(with:data)) as? [String:Any],
-              let photo=output["photo"] as? [String:Any], let encoded=photo["jpeg"] as? String,
-              let bytes=Data(base64Encoded:encoded),let image=CIImage(data:bytes),
-              let tags=output["tags"] as? [[String:Any]] else { return }
-        func vector(_ value:Any?) -> SIMD3<Float>? {
-            guard let parts=value as? [Double],parts.count==3 else { return nil }
-            return SIMD3<Float>(Float(parts[0]),Float(parts[1]),Float(parts[2]))
-        }
-        for tag in tags {
-            guard let corners=tag["corners"] as? [[Double]],corners.count==4,
-                  corners.allSatisfy({$0.count==2}),let center=vector(tag["center_m"]),
-                  let right=vector(tag["right"]),let down=vector(tag["down"]),
-                  let front=vector(tag["front"]),let width=tag["pattern_mm"] as? Double,
-                  let correction=CIFilter(name:"CIPerspectiveCorrection") else { continue }
-            // Detector corners are bottom-left, bottom-right, top-right, top-left.
-            let keys=["inputBottomLeft","inputBottomRight","inputTopRight","inputTopLeft"]
-            correction.setValue(image,forKey:kCIInputImageKey)
-            for (key,point) in zip(keys,corners) {
-                correction.setValue(CIVector(x:point[0],y:image.extent.height-1-point[1]),forKey:key)
-            }
-            guard let output=correction.outputImage,let texture=imageContext.createCGImage(output,from:output.extent) else { continue }
-            let size=CGFloat(width*5/9000)
-            let plane=SCNPlane(width:size,height:size)
-            let material=SCNMaterial();material.diffuse.contents=UIImage(cgImage:texture)
-            material.lightingModel = .constant;plane.materials=[material]
-            let node=SCNNode(geometry:plane)
-            node.simdTransform=simd_float4x4(columns:(SIMD4(right,0),SIMD4(-down,0),SIMD4(front,0),SIMD4(center+front*0.003,1)))
-            tagTextureRoot.addChildNode(node)
         }
     }
     func startRescan() { guard savedCount>0,!scanning,!busy,let reference=archive else { return };start(rescan:reference) }
     func rejectAlignment() {
         if let transform=proposedTransform { cameraNode.simdTransform=transform.inverse*cameraNode.simdTransform }
-        proposedTransform=nil;alignmentReview=false;tagCoordinatesURL=nil;tagTextureRoot.childNodes.forEach { $0.removeFromParentNode() };session.pause()
+        proposedTransform=nil;alignmentReview=false;tagCoordinatesURL=nil;texturedSurfaceURL=nil;session.pause()
         nodes.values.forEach { $0.removeFromParentNode() };nodes=[:]
         message="Match rejected. Both scans are saved separately. Continue scanning more distinctive overlap."
     }
@@ -461,8 +451,7 @@ struct ScanScreen: View {
     @State private var confirmStart=false
     @State private var alignmentSettings=false
     @State private var importingReference=false
-    @State private var showingTagPhoto=false
-    @State private var startTagPatch=false
+    @State private var showingAprilSurvey=false
     var body: some View {
         VStack(spacing:12) {
             if HouseScanner.supported { CaptureSurface(scanner:scanner).clipShape(RoundedRectangle(cornerRadius:14)) }
@@ -475,8 +464,8 @@ struct ScanScreen: View {
                 else if scanner.alignmentReview { Button("Accept alignment") { scanner.acceptAlignment() }.buttonStyle(.borderedProminent);Button("More overlap") { scanner.rejectAlignment() } }
                 else if scanner.scanning { Button(scanner.savedCount>0 ? (scanner.rescanActive ? "Pause & Match" : "Pause & Export") : "Pause scan") { scanner.finish() }.buttonStyle(.borderedProminent) }
                 else {
-                    Button("Load previous scan") { startTagPatch=false;importingReference=true }
-                    Button("Scan tags against USDZ") { startTagPatch=true;importingReference=true }
+                    Button("Load previous scan") { importingReference=true }
+                    Button("AprilTag Survey") { showingAprilSurvey=true }.disabled(!HouseScanner.supported)
                     if scanner.savedCount>0 && !scanner.rescanActive { Button("Rescan missing areas") { scanner.startRescan() }.buttonStyle(.bordered) }
                     if scanner.canResume || scanner.hasLiveSession { Button("Continue scan") { scanner.resume() }.buttonStyle(.borderedProminent) }
                     if let url=scanner.exportURL { ShareLink(item:url) { Label("Save USDZ",systemImage:"square.and.arrow.up") }.buttonStyle(.borderedProminent) }
@@ -484,30 +473,16 @@ struct ScanScreen: View {
                     Button(scanner.savedCount>0 ? "New scan" : "Start scan") { if scanner.savedCount>0 { confirmStart=true } else { scanner.start() } }.disabled(!HouseScanner.supported)
                 }
             }
-            if scanner.scanning && scanner.rescanActive {
-                Button("Capture tag photo") {
-                    scanner.captureTagPhoto()
-                    showingTagPhoto=scanner.tagPhoto != nil
-                }.buttonStyle(.bordered)
-            }
-            if scanner.alignmentReview && !scanner.busy {
-                HStack {
-                    TextField("Pattern width (mm)",text:$scanner.tagPatternWidth)
-                        .keyboardType(.decimalPad).textFieldStyle(.roundedBorder).frame(maxWidth:170)
-                    Button("Use alignment & export tag coordinates") { scanner.exportTagSurvey() }.buttonStyle(.bordered)
-                }
-            }
-            if let coordinates=scanner.tagCoordinatesURL {
-                ShareLink(item:coordinates) { Label("Share tag coordinates",systemImage:"square.and.arrow.up") }
-            }
             Button("Alignment settings") { alignmentSettings=true }.font(.caption)
-        }.fileImporter(isPresented:$importingReference,allowedContentTypes:[UTType(filenameExtension:"usdz") ?? .data]) { result in switch result { case .success(let url):scanner.loadReference(url,startTagPatch:startTagPatch);case .failure(let error):scanner.message=error.localizedDescription } }.sheet(isPresented:$alignmentSettings) { AlignmentSettings(client:scanner.matcher) }.padding().background(Color.black).preferredColorScheme(.dark)
-        .sheet(isPresented:$showingTagPhoto) {
-            VStack {
-                if let image=scanner.tagPhoto { Image(uiImage:image).resizable().scaledToFit() }
-                Button("Done") { showingTagPhoto=false }.buttonStyle(.borderedProminent)
-            }.padding()
+        }.fileImporter(isPresented:$importingReference,allowedContentTypes:[UTType(filenameExtension:"usdz") ?? .data]) { result in
+            switch result {
+            case .success(let url):scanner.loadReference(url)
+            case .failure(let error):scanner.message=error.localizedDescription
+            }
         }
+        .sheet(isPresented:$alignmentSettings) { AlignmentSettings(client:scanner.matcher) }
+        .sheet(isPresented:$showingAprilSurvey) { AprilTagSurveyScreen() }
+        .padding().background(Color.black).preferredColorScheme(.dark)
         .confirmationDialog("Begin a separate new scan? Previous saved scans remain on disk.",isPresented:$confirmStart,titleVisibility:.visible) { Button("New scan") { scanner.start() } }
         .onReceive(NotificationCenter.default.publisher(for:UIApplication.didReceiveMemoryWarningNotification)) { _ in scanner.memoryPressure() }
         .onAppear { UIApplication.shared.isIdleTimerDisabled=true }
@@ -525,4 +500,79 @@ struct AlignmentSettings: View {
             Section { Text("Matching happens locally on your Mac. Scan a previously captured corner, floor and distinctive furniture. A single flat wall cannot establish a unique position. Inspect the proposed cyan/orange overlap before accepting.") }
         }.navigationTitle("Surface alignment").toolbar { Button("Done") { dismiss() } } }
     }
+}
+
+struct AprilTagSurveyScreen: View {
+    @StateObject private var scanner=HouseScanner(isSurvey:true)
+    @Environment(\.dismiss) private var dismiss
+    @State private var importing=false
+    @State private var settings=false
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing:12) {
+                if let surface=scanner.texturedSurfaceURL {
+                    TexturedSurveyPreview(url:surface).id(surface)
+                } else { CaptureSurface(scanner:scanner) }
+                Text(scanner.hasLiveSession || scanner.busy ? scanner.message : "Load a house USDZ, then scan around one mounted AprilTag. Include nearby surfaces already in the house model.")
+                    .frame(maxWidth:.infinity,alignment:.leading)
+                if scanner.scanning {
+                    Text("\(scanner.savedCount) LiDAR sections · \(scanner.surveyFrames.count) camera views")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                if scanner.busy { ProgressView() }
+                else if scanner.scanning { Button("Finish capture & match") { scanner.finish() }.buttonStyle(.borderedProminent) }
+                else if scanner.alignmentReview {
+                    HStack {
+                        TextField("Pattern width (mm)",text:$scanner.tagPatternWidth).keyboardType(.decimalPad)
+                            .textFieldStyle(.roundedBorder).frame(maxWidth:150)
+                            .accessibilityLabel("Printed pattern width in millimeters")
+                        Button("Accept alignment & export") { scanner.exportTagSurvey() }.buttonStyle(.borderedProminent)
+                        Button("More overlap") { scanner.rejectAlignment();scanner.resume() }
+                    }
+                } else {
+                    HStack {
+                        Button("Load house USDZ") { importing=true }.buttonStyle(.borderedProminent)
+                        if scanner.hasLiveSession {
+                            Button("Continue capture") { scanner.resume() }
+                            if scanner.savedCount>0 { Button("Retry match") { scanner.finish() } }
+                        }
+                    }
+                }
+                HStack {
+                    if let surface=scanner.texturedSurfaceURL { ShareLink("Share textured USDZ",item:surface) }
+                    if let coordinates=scanner.tagCoordinatesURL { ShareLink("Share tag coordinates",item:coordinates) }
+                }
+            }
+            .padding()
+            .navigationTitle("AprilTag Survey")
+            .toolbar {
+                ToolbarItem(placement:.cancellationAction) { Button("Close") { dismiss() }.disabled(scanner.busy) }
+                ToolbarItem(placement:.primaryAction) { Button("Alignment settings") { settings=true }.disabled(scanner.busy) }
+            }
+        }
+        .interactiveDismissDisabled(scanner.scanning || scanner.busy)
+        .fileImporter(isPresented:$importing,allowedContentTypes:[UTType(filenameExtension:"usdz") ?? .data]) { result in
+            switch result {
+            case .success(let url):scanner.loadReference(url)
+            case .failure(let error):scanner.message=error.localizedDescription
+            }
+        }
+        .sheet(isPresented:$settings) { AlignmentSettings(client:scanner.matcher) }
+        .onReceive(NotificationCenter.default.publisher(for:UIApplication.didReceiveMemoryWarningNotification)) { _ in scanner.memoryPressure() }
+        .onDisappear { scanner.session.pause() }
+    }
+}
+
+private struct TexturedSurveyPreview: UIViewRepresentable {
+    let url: URL
+    func makeUIView(context: Context) -> SCNView {
+        let view=SCNView()
+        view.scene=try? SCNScene(url:url)
+        view.backgroundColor = .black
+        view.autoenablesDefaultLighting=true
+        view.allowsCameraControl=true
+        return view
+    }
+    func updateUIView(_ view: SCNView, context: Context) {}
 }
