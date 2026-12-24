@@ -50,3 +50,9 @@ main{padding-top:12px}.workspace{height:calc(100dvh - 82px)}.toast{position:fixe
  .metrics strong{font-size:18px}
  dialog{padding:24px 18px;max-height:90dvh}
 }
+
+.stage-heading-actions{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:8px}
+.stage-heading-actions .button{min-height:36px;white-space:nowrap}
+.april-import-picker{display:block;font-size:.875rem;font-weight:600;color:var(--ink)}
+#aprilSurveyFile{cursor:pointer}
+#aprilSurveyFile::file-selector-button{margin-right:10px;padding:6px 9px;border:1px solid var(--line);border-radius:6px;background:var(--paper);color:var(--ink);font:inherit;cursor:pointer}

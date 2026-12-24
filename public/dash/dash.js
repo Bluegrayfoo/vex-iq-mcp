@@ -143,7 +143,9 @@ async function refreshApril(fillCamera=false){
   }
  }catch(error){$('aprilStatus').textContent=error.message;}finally{aprilLoading=false;}
 }
-$('aprilOpen').onclick=()=>{map2d.cancelLandmark();aprilDialog.showModal();refreshApril(true);};
+function openAprilTags(){map2d.cancelLandmark();if(!aprilDialog.open)aprilDialog.showModal();refreshApril(true);}
+$('aprilOpen').onclick=openAprilTags;
+$('aprilImport').onclick=openAprilTags;
 $('aprilLandmarkForm').onsubmit=event=>{
  event.preventDefault();
  const id=aprilNum('aprilId'),pattern_mm=aprilNum('aprilWidth');
@@ -189,7 +191,6 @@ $('aprilApply').onclick=()=>run(async()=>{map2d.setPosition(await api('apriltags
 window.addEventListener('keydown',event=>{if(event.key==='Escape')map2d.cancelLandmark();});
 setInterval(()=>{if(aprilDialog.open)refreshApril();},500);
 
-$('aprilSurveyOpen').onclick=()=>$('aprilSurveyFile').click();
 $('aprilSurveyFile').onchange=()=>run(async()=>{
  const input=$('aprilSurveyFile'),file=input.files[0];
  input.value='';
@@ -236,3 +237,5 @@ $('aprilSurveyFile').onchange=()=>run(async()=>{
  }
  $('aprilSurveyReview').hidden=false;
 });
+
+if(new URLSearchParams(location.search).get('import')==='apriltag')openAprilTags();
