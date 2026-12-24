@@ -14,7 +14,8 @@
     "prestart": "node scripts/prestart.mjs",
     "setup:alignment": "node scripts/setup-alignment.mjs",
     "test:alignment": "node scripts/check-alignment.mjs",
-    "build:vision": "node scripts/build-frame-decoder.mjs"
+    "build:vision": "node scripts/build-frame-decoder.mjs",
+    "setup:apriltag": "node scripts/setup-apriltag.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.25.0",

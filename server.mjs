@@ -1,3 +1,4 @@
+import {AprilLandmarks} from './april-landmarks.mjs';
 import {SensorPosition} from './sensor-position.mjs';
 import {VisualMotion} from './visual-motion.mjs';
 import {NoGoGuard} from './no-go.mjs';
@@ -57,7 +58,14 @@ const mapPosition=new SensorPosition(bridge,{getGeometry:()=>sensing.wheel_circu
 const noGo=new NoGoGuard(houseMap,mapPosition,bridge,motion);bridge.beforeMotion=c=>noGo.check(c);bridge.validateSequence=steps=>noGo.sequence(steps);
 for(const runner of [bridge.python,bridge.native]){const start=runner.start.bind(runner);runner.start=(...args)=>{noGo.code();return start(...args);};}
 bridge.onSnapshot=snapshot=>{mapPosition.advance();mapPosition.ingest(snapshot);};
-const visualMotion=new VisualMotion(phone,{root,onObservation:o=>mapPosition.visual(o)});phone.positionTracking=true;
+const aprilLandmarks=new AprilLandmarks({map:houseMap,stationary:()=>{
+ if(dashboard.lease||bridge.sequence?.status==='running'||mapPosition.motors.size)return false;
+ if(!bridge.armed)return true;
+ const sample=bridge.latest,ports=new Set([...bridge.drive.left,...bridge.drive.right].map(m=>m.port));
+ const motors=sample?.sensors?.filter(m=>ports.has(m.port)&&m.type==='motor'&&m.installed)||[];
+ return ports.size>0&&motors.length===ports.size&&Date.now()-Date.parse(sample.received_at)<750&&motors.every(m=>Number.isFinite(m.velocity_pct)&&Math.abs(m.velocity_pct)<=2);
+}});
+const visualMotion=new VisualMotion(phone,{root,onObservation:o=>mapPosition.visual(o),onTags:frame=>aprilLandmarks.observe(frame)});phone.positionTracking=true;
 let measurementAt=0;bridge.afterMotion=async(c,result)=>{if(Array.isArray(result?.encoder_deg))return;if(!['motor','motors'].includes(c.action)||(c.action==='motor'?!c.speed:c.motors.every(m=>!m.speed))||Date.now()-measurementAt<500||bridge.pending.size||!bridge.ready)return;measurementAt=Date.now();try{await bridge.execute({action:'read'});}catch{};};
 motion.beforeWheelMove=(left,right)=>{if(noGo.zones.length)noGo.wheels(noGo.pose(),left/1000,right/1000);};
 
@@ -92,6 +100,12 @@ ui.post('/api/python/install',route(async req=>{const result=await bridge.python
 ui.post('/api/python/resume',route(()=>bridge.python.resume()));
 ui.post('/api/python/run',route(req=>bridge.python.start(req.body.code,{mode:req.body.mode})));
 ui.get('/api/python/source',(_req,res)=>res.type('text/plain').send(pythonKernel(bridge.config)));
+ui.get('/api/apriltags',route(()=>aprilLandmarks.status()));
+ui.put('/api/apriltags/landmark',route(req=>aprilLandmarks.upsert(req.body)));
+ui.delete('/api/apriltags/landmark/:id',route(req=>{aprilLandmarks.remove(Number(req.params.id));return {ok:true};}));
+ui.put('/api/apriltags/camera',route(req=>aprilLandmarks.configure(req.body)));
+ui.post('/api/apriltags/calibrate',route(req=>aprilLandmarks.calibrate(req.body)));
+ui.post('/api/apriltags/localize',route(()=>aprilLandmarks.apply()));
 ui.get('/api/position-sensing',route(()=>({...sensing,camera:visualMotion.status()})));
 ui.post('/api/position-sensing',route(req=>{sensing=z.object({wheel_circumference_mm:z.number().positive().max(2000),gear_ratio:z.number().positive().max(100).default(1)}).parse(req.body);fs.writeFileSync(sensingFile,JSON.stringify(sensing,null,2));mapPosition.resetMeasurements();return sensing;}));
 ui.get('/api/drivetrain/geometry',route(()=>motion.geometry));
@@ -140,6 +154,7 @@ function makeMcp(){const server=new McpServer({name:'vex-iq-bluetooth',version:'
  const add=(name,description,inputSchema,fn,readOnly=false)=>server.registerTool(name,{description,inputSchema,annotations:{readOnlyHint:readOnly,destructiveHint:!readOnly,idempotentHint:readOnly,openWorldHint:false}},async args=>{try{const result=await fn(args);return result?.content?result:{content:[{type:'text',text:JSON.stringify(result)}]};}catch(e){return {isError:true,content:[{type:'text',text:e.message}]};}});
  companionTools(add,phone,brainTones);motion.tools(add);registerMediaTools(add,mediaAction);registerHouseMapTools(add,houseMap,phone);
  add('get_capabilities','Discover supported bridge, phone and firmware features and required setup. Does not move the robot.',{},()=>({runtime:bridge.runtime,robot_connected:!!bridge.socket,firmware_verified:bridge.ready,python:bridge.python.status(),phone:phone.status(),motion_protocol:bridge.latest?.motion_protocol||null,geometry:motion.geometry,object_detection:false,phone_path:'/iphonex',tools:['camera','face','speech','midi_playback','single_notes','phone_text','house_photogrammetry','house_map','dashboard','audio_recording','encoder_driving','odometry','collision_guard'],notes:'Camera and microphone require explicit phone permission. Install updated Python bridge once for motion tools. No general path planning.'}),true);
+ add('get_apriltag_status','Read visible AprilTag IDs, registered map landmarks, camera calibration and the latest position fix. Tag setup and position correction are controlled locally in the dashboard.',{},()=>aprilLandmarks.status(),true);
  add('robot_status','Get local bridge connection, configured ports, arming and last cached data. Cached sensor readings are not live.',{},()=>bridge.status(),true);
  add('read_sensors','Read fresh brain battery, inertial heading and all configured sensors. Does not move actuators.',{},()=>bridge.execute({action:'read'}),true);
  add('run_python_code','PRIMARY IMMEDIATE LIVE-CODE TOOL. Run a Python snippet on the already-running resident VEX IQ Python bridge. No C++ compile, program download, restart, or fixed startup delay occurs per snippet. Variables, functions and device objects persist between snippets. All public APIs provided by the brain VEX Python module are available, including imports from vex. Predefined: brain, brain_inertial, devices (mapped devices indexed by port). Use print for output. mode exec runs statements; mode eval evaluates an expression and returns repr(result) in the job. Requires one-time Python bridge setup in the local app, Python VM installed on the brain, and local arming. Returns a job immediately; python_status and read_robot_console show completion/output. A running snippet must finish or be stopped before another starts. Never fall back to compiling C++ for a request for immediate live code.',{code:z.string().min(1).max(64000),mode:z.enum(['exec','eval']).default('exec')},a=>bridge.python.start(a.code,a));

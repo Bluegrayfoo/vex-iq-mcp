@@ -46,7 +46,7 @@ $('refreshSensors').onclick=()=>run(()=>api('command',{action:'read'}));
 $('cameraFeed').onerror=()=>setTimeout(()=>{if(state?.phone.connected&&state.phone.camera?.enabled)$('cameraFeed').src='/phone/camera-stream?t='+Date.now();},2500);
 $('flipCamera').onclick=()=>run(()=>fetch('/phone/camera-flip',{method:'POST'}).then(async r=>{const a=await r.json();if(!r.ok)throw Error(a.error);return a;}));
 const map2d=createMap2D($('mapCanvas'),{onSelect:id=>selectObject(id),onMove:(id,t)=>saveTransform(id,t),onLine:line=>run(async()=>{await api('house-map/lines',line);await loadMap();}),onHint:text=>notice(text),onPlacementChange:active=>{$('placeLocation').textContent=active?'Cancel placement':'You are here';},onLocate:value=>run(async()=>{try{const marker=await api('house-map/position',value);map2d.setPosition(marker);await loadMap();notice(marker.accelerometer_available?'Center saved. Movement tracking is estimated.':'Center saved. Update the brain bridge in Hardware setup for movement-by-hand detection.');}finally{map2d.cancelLocate();$('placeLocation').textContent='You are here';}})});
-async function changeView(next){view=next;for(const button of document.querySelectorAll('[data-view]')){const on=button.dataset.view===next;button.classList.toggle('selected',on);button.setAttribute('aria-selected',String(on));}$('cameraFeed').hidden=next!=='camera';$('mapCanvas').hidden=next!=='map';$('scene3d').hidden=next!=='3d';$('flipCamera').hidden=next!=='camera';$('placeLocation').hidden=next!=='map';$('adjustLocation').hidden=next!=='map';$('clearLocation').hidden=next!=='map'||!state?.map_position;$('fitMap').hidden=next==='camera';$('walkView').hidden=next!=='3d';$('drawWall').hidden=next!=='map';$('mapObjectsCard').hidden=true;$('stageTitle').textContent=next==='camera'?'Camera':next==='map'?'House map':'Your space in 3D';$('stageEyebrow').textContent='';$('mapEmpty').hidden=next==='camera'||!!map.items.length||(next==='map'&&!!map.floorplan);scene?.active(next==='3d');if(next==='3d'&&!scene){try{const mod=await import('./scene3d.bundle.js');scene=mod.createHouseScene($('scene3d'),{onSelect:id=>selectObject(id,false),onTransform:saveTransform,onStatus:text=>{$('sceneStatus').hidden=view!=='3d';$('sceneStatus').textContent=text;}});scene.setMap(map);scene.setRobot(state?.robot.latest?.odometry,state?.home);scene.fit();}catch(e){notice('3D view unavailable: '+e.message,true);}}map2d.render();if(state)render(state);}
+async function changeView(next){if(next!=='map')map2d.cancelLandmark();view=next;for(const button of document.querySelectorAll('[data-view]')){const on=button.dataset.view===next;button.classList.toggle('selected',on);button.setAttribute('aria-selected',String(on));}$('cameraFeed').hidden=next!=='camera';$('mapCanvas').hidden=next!=='map';$('scene3d').hidden=next!=='3d';$('flipCamera').hidden=next!=='camera';$('placeLocation').hidden=next!=='map';$('adjustLocation').hidden=next!=='map';$('clearLocation').hidden=next!=='map'||!state?.map_position;$('fitMap').hidden=next==='camera';$('walkView').hidden=next!=='3d';$('drawWall').hidden=next!=='map';$('mapObjectsCard').hidden=true;$('stageTitle').textContent=next==='camera'?'Camera':next==='map'?'House map':'Your space in 3D';$('stageEyebrow').textContent='';$('mapEmpty').hidden=next==='camera'||!!map.items.length||(next==='map'&&!!map.floorplan);scene?.active(next==='3d');if(next==='3d'&&!scene){try{const mod=await import('./scene3d.bundle.js');scene=mod.createHouseScene($('scene3d'),{onSelect:id=>selectObject(id,false),onTransform:saveTransform,onStatus:text=>{$('sceneStatus').hidden=view!=='3d';$('sceneStatus').textContent=text;}});scene.setMap(map);scene.setRobot(state?.robot.latest?.odometry,state?.home);scene.fit();}catch(e){notice('3D view unavailable: '+e.message,true);}}map2d.render();if(state)render(state);}
 for(const button of document.querySelectorAll('[data-view]'))button.onclick=()=>changeView(button.dataset.view);$('fitMap').onclick=()=>view==='3d'?scene?.fit():map2d.fit();$('drawWall').onclick=()=>map2d.drawWall();
 function selectObject(id,notifyScene=true){selected=id;const item=map.items.find(i=>i.id===id);$('objectTransform').hidden=!item;$('selectedObjectName').textContent=item?.label||'Object';if(item?.type==='model'){const t=item.transform;for(const [input,key,mult] of [['objectX','x_mm',.001],['objectY','y_mm',.001],['objectZ','z_mm',.001],['objectYaw','rotation_deg',1],['objectScale','scale',1]])$(input).value=Number((t[key]*mult).toFixed(4));}for(const input of $('objectTransform').querySelectorAll('input'))input.disabled=item?.type!=='model';$('applyTransform').hidden=item?.type!=='model';map2d.select(id);if(notifyScene)scene?.select(id);if(item&&!$('objectsDialog').open&&view!=='3d')$('objectsDialog').showModal();}
 async function saveTransform(id,t){return run(async()=>{await api('house-map/objects/'+id,t,'PATCH');await loadMap();},'Model moved.');}
@@ -77,3 +77,61 @@ $('adjustLocation').onclick=()=>run(async()=>{resetPositionCorrection();const cu
 $('positionCorrectionForm').onsubmit=event=>{event.preventDefault();if(!$('positionCorrectionForm').reportValidity())return;const dx=Number($('positionOffsetX').value)/100,dz=Number($('positionOffsetY').value)/100,dh=Number($('positionOffsetHeading').value);if(![dx,dz,dh].every(Number.isFinite))return;run(async()=>{const button=$('applyPositionCorrection');button.disabled=true;try{const status=await api('dash/state');if(status.manual_active||status.robot.sequence?.status==='running'||status.robot.latest?.sensors?.some(s=>s.type==='motor'&&Math.abs(s.velocity_pct||0)>2))throw Error('Stop Rho before correcting its position.');const current=(await api('house-map')).floorplan?.position_marker;if(!current)throw Error('Place Rho on the map first.');const marker=await api('house-map/position',{x_m:current.x_m+dx,z_m:current.z_m+dz,heading_deg:((current.heading_deg+dh)%360+360)%360},'PATCH');map2d.setPosition(marker);await loadMap();resetPositionCorrection();$('positionCorrectionDialog').close();notice('Position correction saved.');}finally{button.disabled=false;}});};
 
 $('noGoToggle').onchange=()=>{const enabled=$('noGoToggle').checked;noGoSaving=true;$('noGoToggle').disabled=true;run(async()=>{try{const plan=await api('house-map/floorplan',{no_go_enabled:enabled},'PATCH');map.floorplan=plan;await loadMap();notice(enabled?'No-go checks enabled.':'No-go checks disabled.');}finally{noGoSaving=false;renderNoGoToggle();}});};
+
+
+const aprilDialog = $('aprilDialog');
+let aprilLoading=false, aprilListKey='';
+const aprilNum=id=>$(id).valueAsNumber;
+async function refreshApril(fillCamera=false){
+ if(aprilLoading)return;
+ aprilLoading=true;
+ try{
+  const result=await api('apriltags');
+  const visible=result.visible.map(t=>`ID ${t.id}`).join(', ');
+  $('aprilStatus').textContent=!result.available?'Waiting for the AprilTag detector and camera feed.':visible?'Visible: '+visible:'No tags in view.';
+  const fix=result.candidate;
+  $('aprilFix').textContent=fix?`Proposed position: ${fix.x_m.toFixed(2)}, ${fix.z_m.toFixed(2)} m · ${fix.heading_deg.toFixed(0)}°`:
+   result.last_fix?`Last correction: tag ${result.last_fix.id} at ${new Date(result.last_fix.at).toLocaleTimeString()}`:
+   result.camera.focal_per_width?'Hold Rho still with a registered tag in view.':'Calibrate the active camera to enable position fixes.';
+  $('aprilApply').disabled=!fix;
+  if(fillCamera){
+   $('aprilYaw').value=result.camera.yaw_deg;$('aprilForward').value=result.camera.forward_mm;
+   $('aprilRight').value=result.camera.right_mm;$('aprilAuto').checked=result.camera.auto;
+  }
+  const key=JSON.stringify(result.landmarks);
+  if(aprilListKey!==key){
+   aprilListKey=key;$('aprilRegistered').replaceChildren();
+   for(const tag of result.landmarks){
+    const group=document.createElement('span'), edit=document.createElement('button'),remove=document.createElement('button');
+    edit.className=remove.className='text-button';edit.textContent=`Tag ${tag.id}`;
+    edit.onclick=()=>{$('aprilId').value=tag.id;$('aprilWidth').value=tag.pattern_mm;};
+    remove.textContent='×';remove.setAttribute('aria-label',`Remove tag ${tag.id}`);
+    remove.onclick=()=>run(async()=>{await api('apriltags/landmark/'+tag.id,undefined,'DELETE');await refreshApril();await loadMap();});
+    group.append(edit,remove);$('aprilRegistered').append(group);
+   }
+  }
+ }catch(error){$('aprilStatus').textContent=error.message;}finally{aprilLoading=false;}
+}
+$('aprilOpen').onclick=()=>{map2d.cancelLandmark();aprilDialog.showModal();refreshApril(true);};
+$('aprilLandmarkForm').onsubmit=event=>{
+ event.preventDefault();
+ const id=aprilNum('aprilId'),pattern_mm=aprilNum('aprilWidth');
+ run(async()=>{
+  await changeView('map');aprilDialog.close();
+  if(!map2d.pickLandmark(point=>run(async()=>{
+   await api('apriltags/landmark',{id,pattern_mm,...point},'PUT');
+   await loadMap();aprilDialog.showModal();await refreshApril();
+  },'Landmark saved.')))throw Error('Load a scaled house map first.');
+ });
+};
+$('aprilCalibrationForm').onsubmit=event=>{
+ event.preventDefault();
+ run(async()=>{await api('apriltags/calibrate',{id:aprilNum('aprilId'),distance_mm:aprilNum('aprilDistance')});await refreshApril();},'Camera calibrated.');
+};
+$('aprilCameraForm').onsubmit=event=>{
+ event.preventDefault();
+ run(async()=>{await api('apriltags/camera',{yaw_deg:aprilNum('aprilYaw'),forward_mm:aprilNum('aprilForward'),right_mm:aprilNum('aprilRight'),auto:$('aprilAuto').checked},'PUT');await refreshApril();},'Camera mount saved.');
+};
+$('aprilApply').onclick=()=>run(async()=>{map2d.setPosition(await api('apriltags/localize',{}));await refreshApril();},'Position corrected from AprilTag.');
+window.addEventListener('keydown',event=>{if(event.key==='Escape')map2d.cancelLandmark();});
+setInterval(()=>{if(aprilDialog.open)refreshApril();},500);
