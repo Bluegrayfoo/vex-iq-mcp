@@ -90,19 +90,86 @@ struct SurveyProjection {
 }
 
 enum SurveyTexture {
-    static func export(patch: MeshArchive, frames: [SurveyFrame], alignment: simd_float4x4) async throws -> URL {
+    static func prepare(patch: MeshArchive, frames: [SurveyFrame]) async throws -> MeshArchive {
         try await Task.detached(priority:.utility) {
             let directory=patch.directory.appendingPathComponent("TexturedSurvey-"+UUID().uuidString)
+            let archive=try MeshArchive(directory:directory)
+            do {
+                let files=try bake(patch:patch,frames:frames,to:directory)
+                _=try MeshUSDZ.export(directory:directory,files:files)
+                return archive
+            } catch {
+                try? FileManager.default.removeItem(at:directory)
+                throw error
+            }
+        }.value
+    }
+
+    static func correct(reference: MeshArchive, with measured: MeshArchive, around centers: [SIMD3<Float>]) async throws -> URL {
+        try await Task.detached(priority:.utility) {
+            let directory=measured.directory.deletingLastPathComponent().appendingPathComponent("Correction-"+UUID().uuidString)
             try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true)
             do {
-                let files=try bake(patch:patch,frames:frames,alignment:alignment,to:directory)
+                let decoder=PropertyListDecoder()
+                let encoder=PropertyListEncoder()
+                encoder.outputFormat = .binary
+                var coverage=SurfaceReplacement()
+                var files=[URL]()
+                var images=Set<UUID>()
+                func save(_ mesh: SavedMesh, imageDirectory: URL) throws {
+                    if let id=mesh.texture,images.insert(id).inserted {
+                        let name=id.uuidString+".jpg"
+                        try FileManager.default.copyItem(at:imageDirectory.appendingPathComponent(name),to:directory.appendingPathComponent(name))
+                    }
+                    let url=directory.appendingPathComponent(UUID().uuidString+".mesh")
+                    try encoder.encode(mesh).write(to:url)
+                    files.append(url)
+                }
+                for file in try measured.files() {
+                    try autoreleasepool {
+                        var mesh=try decoder.decode(SavedMesh.self,from:Data(contentsOf:file))
+                        guard let sourceUV=mesh.textureCoordinates else { return }
+                        let matrix=mesh.matrix
+                        var ids=[UInt32]()
+                        var uv=[Float]()
+                        for face in 0..<mesh.faceCount {
+                            let corners=(0..<3).map { mesh.vertexIndex(face*3+$0) }
+                            let localCenter=(mesh.vertex(corners[0])+mesh.vertex(corners[1])+mesh.vertex(corners[2]))/3
+                            let world=matrix*SIMD4(localCenter,1)
+                            let point=SIMD3(world.x,world.y,world.z)
+                            guard centers.contains(where:{simd_distance_squared(point,$0)<=0.64}) else { continue }
+                            ids.append(contentsOf:corners.map(UInt32.init))
+                            uv.append(contentsOf:sourceUV[(face*6)..<(face*6+6)])
+                        }
+                        guard !ids.isEmpty else { return }
+                        mesh.indices=ids.withUnsafeBytes { Data($0) }
+                        mesh.indexSize=4
+                        mesh.faceCount=ids.count/3
+                        mesh.textureCoordinates=uv
+                        coverage.add(mesh)
+                        try save(mesh,imageDirectory:measured.directory)
+                    }
+                }
+                guard !files.isEmpty,centers.allSatisfy({coverage.hasSurface(near:$0)}) else {
+                    throw ScanFailure(message:"The tag coordinates did not land on the camera-textured LiDAR surface. Scan the tag from closer and check the printed width.")
+                }
+                var removed=0
+                for file in try reference.files() {
+                    try autoreleasepool {
+                        let mesh=try decoder.decode(SavedMesh.self,from:Data(contentsOf:file))
+                        let (remaining,count)=coverage.retainingUnmeasuredFaces(mesh)
+                        removed+=count
+                        if remaining.faceCount>0 { try save(remaining,imageDirectory:reference.directory) }
+                    }
+                }
+                guard removed>0 else {
+                    throw ScanFailure(message:"The captured surface did not meet a nearby surface in this house model. The correction was withheld.")
+                }
                 let usd=try MeshUSDZ.export(directory:directory,files:files)
-                let output=patch.directory.appendingPathComponent("AprilTag-Surface.usdz")
-                if FileManager.default.fileExists(atPath:output.path) {
-                    _ = try FileManager.default.replaceItemAt(output,withItemAt:usd)
-                } else { try FileManager.default.moveItem(at:usd,to:output) }
+                let result=directory.deletingLastPathComponent().appendingPathComponent("Corrected-House-"+UUID().uuidString+".usdz")
+                try FileManager.default.moveItem(at:usd,to:result)
                 try? FileManager.default.removeItem(at:directory)
-                return output
+                return result
             } catch {
                 try? FileManager.default.removeItem(at:directory)
                 throw error
@@ -115,7 +182,7 @@ enum SurveyTexture {
         var uv=[Float]()
     }
 
-    private static func bake(patch: MeshArchive, frames: [SurveyFrame], alignment: simd_float4x4, to directory: URL) throws -> [URL] {
+    private static func bake(patch: MeshArchive, frames: [SurveyFrame], to directory: URL) throws -> [URL] {
         let views=frames.map(SurveyProjection.init)
         let encoder=PropertyListEncoder()
         encoder.outputFormat = .binary
@@ -165,7 +232,6 @@ enum SurveyTexture {
                     var part=mesh
                     part.indices=group.indices
                     part.faceCount=group.indices.count/(mesh.indexSize*3)
-                    part.transform=matrixValues(alignment*local)
                     if index >= 0 {
                         let frame=frames[index]
                         part.texture=frame.id
